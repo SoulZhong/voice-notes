@@ -67,6 +67,14 @@
   };
   const recordingLive = params.recording === true;
 
+  const ATTACH_DIR = "/e2e-notes/attachments";
+  // 一张 640×360 的示意图(SVG):看得出内嵌缩略图与放大预览的排版
+  const SAMPLE_IMG = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#e8eef9"/><rect x="40" y="40" width="560" height="60" rx="8" fill="#5b7fd6"/><rect x="40" y="130" width="360" height="24" rx="4" fill="#b9c8ea"/><rect x="40" y="170" width="460" height="24" rx="4" fill="#b9c8ea"/><rect x="40" y="210" width="260" height="24" rx="4" fill="#b9c8ea"/></svg>');
+  const attached = (raw) => {
+    const name = raw.replace(/\s+/g, "-");
+    return { name, rel: `attachments/${name}`, image: /\.(png|jpe?g|gif|webp)$/i.test(name), size: 3 };
+  };
+
   const FIXTURES = {
     get_settings: () => settings,
     set_settings: (a) => { Object.assign(settings, a.settings || a.s || {}); return null; },
@@ -168,6 +176,12 @@
     screen_capture_permission: () => true,
     input_volume: () => null,
     precheck_recording: () => [],
+    // 备注附件:不真落盘,只回一个「拷好了」的结果;图片地址由下面的 convertFileSrc 换成内嵌小图。
+    memo_attachments_dir: () => ATTACH_DIR,
+    memo_attach_bytes: (_bytes, opts) => attached(decodeURIComponent(opts?.headers?.["x-file-name"] || "file")),
+    memo_attach_path: (a) => attached(String(a.path).split("/").pop()),
+    memo_attachment_open: () => null,
+    memo_attachment_text: () => ({ text: "第一行\n第二行", truncated: false }),
     memo_panel_state: () => ({ note_id: NOTE_ID, memo: parseLines(memoText)[0] }),
     memo_panel_hide: () => null,
     "plugin:autostart|is_enabled": () => false,
@@ -190,8 +204,10 @@
   function emit(event, payload) {
     for (const h of listeners.get(event) || []) callbacks.get(h)?.({ event, id: h, payload });
   }
-  async function invoke(cmd, args = {}) {
-    calls.push({ cmd, args: JSON.parse(JSON.stringify(args ?? {})) });
+  async function invoke(cmd, args = {}, options) {
+    // 原始字节请求体(附件)不进调用记录的参数:只记请求头
+    const raw = args instanceof Uint8Array;
+    calls.push({ cmd, args: raw ? { bytes: args.length, headers: options?.headers } : JSON.parse(JSON.stringify(args ?? {})) });
     if (cmd === "plugin:event|listen") {
       if (!listeners.has(args.event)) listeners.set(args.event, []);
       listeners.get(args.event).push(args.handler);
@@ -212,7 +228,7 @@
       unmocked.add(cmd);
       return null;
     }
-    return f(args);
+    return f(args, options);
   }
 
   window.__TAURI_INTERNALS__ = {
@@ -221,7 +237,7 @@
     unregisterCallback: (id) => callbacks.delete(id),
     runCallback: (id, data) => callbacks.get(id)?.(data),
     callbacks,
-    convertFileSrc: (p) => p,
+    convertFileSrc: (p) => (p.startsWith(ATTACH_DIR) && /\.(png|jpe?g|gif|webp)$/i.test(p) ? SAMPLE_IMG : p),
     metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_e, id) => callbacks.delete(id) };

@@ -5,6 +5,8 @@
   // - 自动保存:停手约 0.8 秒整篇写盘,带版本号;别处同时改过(快捷键追加、浮窗补字)→ 按行三方
   //   合并后重存(memoDocMerge.ts),两边都不丢。
   // - 收起后是 40px 细轨:时间点小点(点了跳原文),录制中再画一条「现在」。
+  // - 附件:粘贴(截图/复制的文件)、把文件拖进这一栏、或点标题旁的回形针。文件拷进笔记目录的
+  //   attachments/,正文里是普通 Markdown 图片/链接;图片直接显示,点图片或文件名打开预览。
   import { onDestroy, onMount, untrack } from "svelte";
   import { Editor, editorViewCtx, parserCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from "@milkdown/kit/core";
   import { commonmark } from "@milkdown/kit/preset/commonmark";
@@ -16,7 +18,23 @@
   import { fmtClock, memoDoc, MEMO_DOC_MAX_CHARS, onMemosChanged, seqOf, type MemoDoc as Doc } from "$lib/memos";
   import { mergeMemoDoc } from "$lib/memoDocMerge";
   import { clearDraft, memoDocIdle, saveSerial, stashDraft, takeDraft, type SaveOp } from "$lib/memoDocSession";
-  import { memoDocPlugin, SKIP_STAMP, stampSchemaConfig } from "$lib/editor/memoDocSchema";
+  import { insertAttachments, memoDocPlugin, SKIP_STAMP, stampSchemaConfig } from "$lib/editor/memoDocSchema";
+  import { open as pickFiles } from "@tauri-apps/plugin-dialog";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import MemoAttachmentPreview from "$lib/MemoAttachmentPreview.svelte";
+  import {
+    attachmentName,
+    attachmentUrl,
+    filesToAttach,
+    MEMO_ATTACH_MAX_BYTES,
+    memoAttachBytes,
+    memoAttachmentOpen,
+    memoAttachmentsDir,
+    memoAttachmentText,
+    memoAttachPath,
+    pastedName,
+    type MemoAttachment,
+  } from "$lib/memoAttachments";
 
   let {
     noteId,
@@ -82,6 +100,78 @@
   function view() {
     return editor?.action((ctx) => ctx.get(editorViewCtx));
   }
+
+  // ── 附件 ──
+  let root = $state<HTMLElement | null>(null);
+  /** 这篇笔记的附件目录(绝对路径);取不到时图片显示不出来,但文字照常能写。 */
+  let attachDir = "";
+  let preview = $state<{ name: string; label: string; url: string; rel: string } | null>(null);
+  /** 正在往里拷的附件数(回形针转圈)。 */
+  let attaching = $state(0);
+  let dropping = $state(false);
+
+  const canAttach = () => loaded && editableNow && !destroyed && !!editor;
+
+  /** 点了图片/链接:是附件就开预览。外链不管(返回 false)。 */
+  function openAttachment(src: string, label: string): boolean {
+    const name = attachmentName(src);
+    if (!name || !attachDir) return false;
+    preview = { name, label, url: attachmentUrl(attachDir, name), rel: `attachments/${name}` };
+    return true;
+  }
+
+  /** 一批附件逐个拷进去,拷成的插到光标处(`at` = 拖放落点);失败的报最后一个错,不挡其余。 */
+  async function attach(jobs: (() => Promise<MemoAttachment>)[], at?: number) {
+    if (!canAttach() || jobs.length === 0) return;
+    attaching += jobs.length;
+    const done: MemoAttachment[] = [];
+    let failedMsg = "";
+    for (const job of jobs) {
+      try {
+        done.push(await job());
+      } catch (e) {
+        failedMsg = t("memo.attach.failed", { e: String(e) });
+      } finally {
+        attaching--;
+      }
+    }
+    error = failedMsg;
+    const v = view();
+    if (v && canAttach() && done.length) insertAttachments(v, done, at);
+  }
+
+  const attachPaths = (paths: string[], at?: number) =>
+    attach(paths.map((p) => () => memoAttachPath(myId, p)), at);
+
+  function attachFiles(files: File[]) {
+    const now = new Date();
+    return attach(
+      files.map((f) => async () => {
+        if (f.size > MEMO_ATTACH_MAX_BYTES) throw new Error(t("memo.attach.tooBig", { n: MEMO_ATTACH_MAX_BYTES / 1024 / 1024 }));
+        return memoAttachBytes(myId, pastedName(f, now, t("memo.attach.pastedName")), new Uint8Array(await f.arrayBuffer()));
+      }),
+    );
+  }
+
+  async function pickAndAttach() {
+    if (!canAttach()) return;
+    try {
+      const picked = await pickFiles({ multiple: true, title: t("memo.attach.add") });
+      if (picked) await attachPaths(Array.isArray(picked) ? picked : [picked]);
+    } catch (e) {
+      error = t("memo.attach.failed", { e: String(e) });
+    }
+  }
+
+  /** 拖放落点是不是在备注栏里(Tauri 给的是物理像素)。 */
+  function inColumn(pos: { x: number; y: number }): { x: number; y: number } | null {
+    if (!root || !open) return null;
+    const x = pos.x / window.devicePixelRatio;
+    const y = pos.y / window.devicePixelRatio;
+    const r = root.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom ? { x, y } : null;
+  }
+  let unlistenDrop: Promise<() => void> | null = null;
   /** 空段落序列化成空行:开头的空行去掉、连着的空行并成一个,免得文件里攒一堆空行。 */
   const tidy = (md: string) => md.replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n");
   function serialize(): string {
@@ -200,6 +290,13 @@
   let unlisten: Promise<() => void> | null = null;
 
   onMount(async () => {
+    // 附件目录先取到:图片节点一建出来就要拿它拼地址
+    try {
+      attachDir = await memoAttachmentsDir(myId);
+    } catch {
+      attachDir = "";
+    }
+    if (destroyed) return;
     editor = await Editor.make()
       .config((ctx) => {
         ctx.set(rootCtx, host!);
@@ -218,6 +315,11 @@
             onStamps: (s) => (stamps = s),
             placeholder: () => t("memo.doc.placeholder"),
             jumpTitle: () => t("memo.doc.jump"),
+            imageSrc: (src) => {
+              const name = attachmentName(src);
+              return name && attachDir ? attachmentUrl(attachDir, name) : src;
+            },
+            onOpen: openAttachment,
           }),
         ),
       )
@@ -235,6 +337,13 @@
         v.updateState(next);
         if (tr.docChanged && !tr.getMeta(SKIP_STAMP)) scheduleSave();
       },
+      handlePaste(_v, e) {
+        const files = filesToAttach(e.clipboardData);
+        if (files.length === 0 || !canAttach()) return false;
+        e.preventDefault();
+        void attachFiles(files);
+        return true;
+      },
       handleKeyDown(_v, e) {
         if (e.key === "Escape") {
           (v.dom as HTMLElement).blur();
@@ -251,6 +360,30 @@
       applyRemote(e.doc);
     });
     await unlisten;
+    // 拖文件进来:Tauri 接管了系统的文件拖放(网页自己的 drop 事件收不到文件路径),落点在
+    // 备注栏里才收,插到落点所在的位置。
+    try {
+      unlistenDrop = getCurrentWebview().onDragDropEvent((e) => {
+        if (destroyed) return;
+        const p = e.payload;
+        if (p.type === "leave") {
+          dropping = false;
+          return;
+        }
+        const hit = canAttach() ? inColumn(p.position) : null;
+        if (p.type !== "drop") {
+          dropping = hit !== null;
+          return;
+        }
+        dropping = false;
+        if (!hit || p.paths.length === 0) return;
+        const at = view()?.posAtCoords({ left: hit.x, top: hit.y })?.pos;
+        void attachPaths(p.paths, at);
+      });
+      await unlistenDrop;
+    } catch {
+      /* 不在 Tauri 里(组件预览页):没有拖放,其余照常 */
+    }
     // 上一个编辑器实例离开时交的最后一份先落定,再取盘;取盘期间若有更新的事件,再取一次。
     await memoDocIdle(myId);
     // 取盘失败(锁超时/临时 IO)不放弃:退避重试,成功取得一致快照后才开放编辑(Codex 审出)
@@ -305,6 +438,7 @@
       editor = null;
     }
     void unlisten?.then((f) => f());
+    void unlistenDrop?.then((f) => f()).catch(() => {});
   });
 
   /** 把光标放到文末的新一行(笔记页按 M / 收起态点「写」)。 */
@@ -334,7 +468,7 @@
   }
 </script>
 
-<aside class="memo-doc" class:collapsed={!open} aria-label={t("memo.column.title")}>
+<aside class="memo-doc" class:collapsed={!open} class:dropping bind:this={root} aria-label={t("memo.column.title")}>
   {#if !open}
     <div class="track">
       <button class="toggle" onclick={onToggle} title={t("memo.column.open")} aria-label={t("memo.column.open")}>
@@ -355,6 +489,11 @@
     <header>
       <span class="title">{t("memo.column.title")}</span>
       <span class="count">{t("memo.doc.stamps", { n: stamps.length })}</span>
+      {#if editable}
+        <button class="toggle attach" class:busy={attaching > 0} onclick={pickAndAttach} title={t("memo.attach.add")} aria-label={t("memo.attach.add")}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7.5l-5.2 5.2a3.1 3.1 0 01-4.4-4.4l5.6-5.6a2.1 2.1 0 013 3L6.5 11.2a1.1 1.1 0 01-1.5-1.5L9.8 5" /></svg>
+        </button>
+      {/if}
       <button class="toggle" onclick={onToggle} title={t("memo.column.close")} aria-label={t("memo.column.close")}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
       </button>
@@ -362,8 +501,17 @@
     {#if error}<p class="err" role="status">{error}</p>{/if}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="doc" bind:this={host} onclick={focusEnd}></div>
+    {#if dropping}<div class="drop-hint">{t("memo.attach.dropHint")}</div>{/if}
   </div>
 </aside>
+
+<MemoAttachmentPreview
+  item={preview}
+  onClose={() => (preview = null)}
+  loadText={() => (preview ? memoAttachmentText(myId, preview.rel) : Promise.reject(new Error("closed")))}
+  onOpenExternal={() => preview && memoAttachmentOpen(myId, preview.rel).catch((e) => (error = t("memo.attach.failed", { e: String(e) })))}
+  onReveal={() => preview && memoAttachmentOpen(myId, preview.rel, true).catch((e) => (error = t("memo.attach.failed", { e: String(e) })))}
+/>
 
 <style>
   .memo-doc {
@@ -397,6 +545,25 @@
     margin-left: auto;
   }
   .toggle:hover { background: var(--surface-soft); color: var(--ink); }
+  /* 回形针紧挨着收起按钮:第一个 margin-left:auto 把两个一起推到右边 */
+  .toggle.attach + .toggle { margin-left: 0; }
+  .toggle.attach.busy { animation: memo-attach-pulse 0.9s ease-in-out infinite; color: var(--accent); }
+  @keyframes memo-attach-pulse { 50% { opacity: 0.35; } }
+  .open { position: relative; }
+  .memo-doc.dropping .doc { outline: 2px dashed var(--accent); outline-offset: -4px; border-radius: var(--radius-sm, 4px); }
+  .drop-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 1rem;
+    transform: translateX(-50%);
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-ink, #fff);
+    font-size: 0.75rem;
+    pointer-events: none;
+    white-space: nowrap;
+  }
   .toggle:focus-visible { outline: 2px solid var(--ring, var(--accent)); }
   .doc { flex: 1; min-height: 0; overflow-y: auto; cursor: text; }
 
@@ -431,6 +598,37 @@
   .doc :global(.ProseMirror blockquote) { margin: 0 0 0.45rem; padding-left: 0.6rem; border-left: 2px solid var(--hairline-strong); color: var(--ink-secondary); }
   .doc :global(.ProseMirror code) { font-size: 0.8em; background: var(--surface-soft); padding: 0 0.25em; border-radius: 3px; }
   .doc :global(.ProseMirror a) { color: var(--accent); }
+  /* 图片:占一行、不超过栏宽、限高(长截图点开看全);点一下放大 */
+  .doc :global(.memo-img) {
+    display: block;
+    max-width: 100%;
+    max-height: 16rem;
+    margin: 0.15rem 0;
+    border-radius: var(--radius-sm, 4px);
+    border: 1px solid var(--hairline);
+    cursor: zoom-in;
+    object-fit: contain;
+  }
+  .doc :global(.memo-img.ProseMirror-selectednode) { outline: 2px solid var(--accent); }
+  .doc :global(.memo-img.broken) { min-width: 6rem; min-height: 2rem; padding: 0.4rem; font-size: 0.75rem; color: var(--ink-faint); cursor: default; }
+  /* 文件附件:文件名前带回形针的小签,点一下预览 */
+  .doc :global(.ProseMirror a[href^="attachments/"]) {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0 0.45em 0 0.3em;
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-sm, 4px);
+    background: var(--surface-soft);
+    color: var(--ink);
+    text-decoration: none;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+  .doc :global(.ProseMirror a[href^="attachments/"]::before) { content: "📎 "; font-size: 0.85em; }
+  .doc :global(.ProseMirror a[href^="attachments/"]:hover) { border-color: var(--accent); color: var(--accent); }
   .doc :global(.ProseMirror .is-empty::before) {
     content: attr(data-placeholder);
     color: var(--ink-faint);

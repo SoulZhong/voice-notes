@@ -1,6 +1,6 @@
 // 前端端到端测试(UI 改版 #730 / 会议备注 #729):起 vite dev,用本机 chrome-headless-shell
 // 驱动真实页面;后端由 e2e/mock-tauri.js 模拟(命令打桩 + 事件推送)。
-// 用法:npm run e2e   (可选 E2E_CHROME=<chrome 路径>、E2E_PORT=1431)
+// 用法:npm run e2e   (可选 E2E_CHROME=<chrome 路径>、E2E_PORT=1431、E2E_ONLY=<场景名里的一段>)
 // 产出:e2e/out/*.png 截图;任何场景失败 → 退出码 1。
 import { spawn } from "node:child_process";
 import { readFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
@@ -84,6 +84,8 @@ const hasText = (page, text) => page.evaluate((t) => document.body.innerText.inc
 const benign = (e) => /favicon|Failed to load resource|\[vite\]|posthog|\[TAURI\] Couldn't find callback/i.test(e);
 
 async function scenario(name, fn) {
+  // E2E_ONLY=<名字里的一段>:只跑名字对得上的场景(改一个功能时不必等全套)
+  if (process.env.E2E_ONLY && !name.includes(process.env.E2E_ONLY)) return;
   const t0 = Date.now();
   try {
     await fn();
@@ -181,6 +183,62 @@ try {
   });
 
   // 5. 录制页:右侧备注文档,写一行带录音时间;快捷键追加的行合并进来不丢本地输入
+  await scenario("笔记页备注附件:粘贴截图内嵌显示、拖入文件成小签、点开预览", async () => {
+    const { page, errors } = await openPage(`/notes/${NOTE}`, { family: "classic", mode: "light" });
+    assert(await waitFor(() => page.evaluate(() => document.querySelector(".memo-doc .ProseMirror")?.textContent.includes("定了:周二上线"))), "备注文档没载入");
+    assert(await page.$(".memo-doc .toggle.attach"), "标题旁没有「添加图片或文件」按钮");
+    await page.mouse.click(5, 700);
+    await page.keyboard.press("m");
+    await sleep(150);
+    // 粘贴一张截图(剪贴板里只有图片文件)
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array([1, 2, 3])], "image.png", { type: "image/png" }));
+      document.querySelector(".memo-doc .ProseMirror").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    const up = await waitFor(async () => (await calls(page, "memo_attach_bytes"))[0], 3000);
+    assert(up, "粘贴图片没有上传");
+    assert(up.args.bytes === 3 && /^%E6%88%AA%E5%9B%BE-\d{8}-\d{6}\.png$/.test(up.args.headers["x-file-name"]), `上传参数不对:${JSON.stringify(up.args)}`);
+    assert(await waitFor(() => page.evaluate(() => { const i = document.querySelector(".memo-doc img.memo-img"); return !!i && i.src.startsWith("data:image/") && i.dataset.src.startsWith("attachments/"); })), "图片没内嵌显示(或没换成本机地址)");
+    const savedImg = await waitFor(async () => (await calls(page, "save_memo_doc")).find((c) => /!\[截图-\d{8}-\d{6}\]\(attachments\/截图-\d{8}-\d{6}\.png\) <!-- \d\d:\d\d -->/.test(c.args.text)), 4000);
+    assert(savedImg, `只放一张图的段落没带时间点保存:${await page.evaluate(() => window.__e2e.memoText)}`);
+    // 把文件拖进备注栏(Tauri 的拖放事件,位置是物理像素)
+    await page.evaluate(() => {
+      const r = document.querySelector(".memo-doc").getBoundingClientRect();
+      const position = { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.bottom - 40) * devicePixelRatio };
+      window.__e2e.emit("tauri://drag-over", { position });
+      window.__hint = !!document.querySelector(".memo-doc.dropping");
+      window.__e2e.emit("tauri://drag-drop", { paths: ["/Users/me/报价 单.pdf"], position });
+    });
+    assert(await waitFor(() => page.evaluate(() => document.querySelector('.memo-doc .ProseMirror a[href="attachments/报价-单.pdf"]')?.textContent === "报价-单.pdf")), "拖入的文件没变成附件小签");
+    assert((await calls(page, "memo_attach_path"))[0]?.args.path === "/Users/me/报价 单.pdf", "拖入没按原路径拷贝");
+    const savedFile = await waitFor(async () => (await calls(page, "save_memo_doc")).find((c) => c.args.text.includes("[报价-单.pdf](attachments/报价-单.pdf)")), 4000);
+    assert(savedFile, `文件链接没保存:${await page.evaluate(() => window.__e2e.memoText)}`);
+    assert(savedFile.args.text.startsWith("定了:周二上线 <!-- 00:06 -->"), `原有内容被改动:${savedFile.args.text}`);
+    // 栏外的拖放不收
+    await page.evaluate(() => window.__e2e.emit("tauri://drag-drop", { paths: ["/Users/me/别处.pdf"], position: { x: 5, y: 5 } }));
+    await sleep(200);
+    assert((await calls(page, "memo_attach_path")).length === 1, "落在备注栏外的文件不该被收");
+    await page.screenshot({ path: join(out, "flow-note-memo-attach.png") });
+    // 点图片 → 预览;Esc 关
+    await page.click(".memo-doc img.memo-img");
+    assert(await waitFor(() => page.evaluate(() => !!document.querySelector('[data-slot="dialog-content"] .stage img'))), "点图片没打开预览");
+    await sleep(350); // 等弹窗淡入完再截图
+    await page.screenshot({ path: join(out, "flow-note-memo-attach-preview.png") });
+    await page.keyboard.press("Escape");
+    assert(await waitFor(() => page.evaluate(() => !document.querySelector('[data-slot="dialog-content"]'))), "Esc 没关掉预览");
+    // 点文件小签 → PDF 预览;「用默认应用打开」走后端
+    await page.click('.memo-doc .ProseMirror a[href="attachments/报价-单.pdf"]');
+    assert(await waitFor(() => page.evaluate(() => document.querySelector('[data-slot="dialog-content"] .stage iframe')?.getAttribute("src")?.endsWith("/attachments/报价-单.pdf"))), "点文件没打开 PDF 预览");
+    await page.evaluate(() => [...document.querySelectorAll('[data-slot="dialog-content"] button')].find((b) => b.textContent.includes("用默认应用打开")).click());
+    assert(new URL(page.url()).pathname === `/notes/${NOTE}`, `点附件链接把页面带走了:${page.url()}`);
+    const opened = await waitFor(async () => (await calls(page, "memo_attachment_open"))[0], 2000);
+    assert(opened?.args.rel === "attachments/报价-单.pdf" && opened.args.reveal === false, `没按相对路径调用打开:${JSON.stringify(opened)}`);
+    const bad = errors.filter((e) => !benign(e));
+    assert(bad.length === 0, "页面错误:\n" + bad.join("\n"));
+    await page.close();
+  });
+
   await scenario("录制页备注:写一行带录音时间,快捷键追加合并", async () => {
     const { page, errors } = await openPage("/record", { family: "paper", mode: "light", recording: true });
     const ed = await waitFor(() => page.$(".memo-doc .ProseMirror"));

@@ -11,10 +11,10 @@ import { headingSchema, paragraphSchema } from "@milkdown/kit/preset/commonmark"
 import type { MarkdownNode, ParserState, SerializerState } from "@milkdown/kit/transformer";
 import type { Ctx } from "@milkdown/kit/ctx";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { Fragment } from "@milkdown/kit/prose/model";
-import { Plugin, PluginKey, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
+import { Fragment, Slice } from "@milkdown/kit/prose/model";
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Mapping } from "@milkdown/kit/prose/transform";
-import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
+import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { fmtClock, parseClock } from "../memos";
 
 /** 带这个 meta 的事务(载入/整篇替换)不打时间点。 */
@@ -137,6 +137,17 @@ export function stampSchemaConfig(ctx: Ctx) {
 
 const isStampable = (n: PMNode) => n.type.name === "paragraph" || n.type.name === "heading";
 
+/** 块里有没有东西:有字,或有图片(只放一张图的段落也算写了东西,要打时间点)。 */
+export function isBlank(n: PMNode): boolean {
+  if (n.textContent.trim() !== "") return false;
+  let img = false;
+  n.descendants((c) => {
+    if (c.type.name === "image") img = true;
+    return !img;
+  });
+  return !img;
+}
+
 /** 文档里所有带时间点的块(文档顺序)。 */
 export function collectStamps(doc: PMNode): number[] {
   const out: number[] = [];
@@ -168,7 +179,7 @@ export function stampTransaction(
   state.doc.descendants((node, pos) => {
     if (!isStampable(node)) return true;
     const at = node.attrs.at as number | null;
-    const empty = node.textContent.trim() === "";
+    const empty = isBlank(node);
     if (empty && at !== null) {
       tr = (tr ?? state.tr).setNodeMarkup(pos, undefined, { ...node.attrs, at: null });
     } else if (!empty && at === null) {
@@ -193,7 +204,54 @@ export type MemoDocPluginOpts = {
   onStamps: (stamps: number[]) => void;
   placeholder: () => string;
   jumpTitle: () => string;
+  /** 图片节点的 `src`(备注里写的相对路径或外链)→ 浏览器能加载的地址。 */
+  imageSrc?: (src: string) => string;
+  /** 点了图片或附件链接(`src` 是备注里写的路径)。返回 true = 已处理。 */
+  onOpen?: (src: string, label: string) => boolean;
 };
+
+export type AttachmentRef = { rel: string; name: string; image: boolean };
+
+/**
+ * 在光标处插入附件:图片是图片节点(说明文字默认取文件名),别的文件是一段带链接的文件名。
+ * 光标所在的块放不下(代码块等)就另起一段放到文末。
+ */
+export function insertAttachments(view: EditorView, list: readonly AttachmentRef[], at?: number) {
+  if (list.length === 0) return;
+  const { schema } = view.state;
+  const nodes: PMNode[] = [];
+  list.forEach((a, i) => {
+    if (a.image) {
+      nodes.push(schema.nodes.image.create({ src: a.rel, alt: a.name.replace(/\.[^.]+$/, ""), title: "" }));
+    } else {
+      // 两个文件链接之间留个空格,免得粘成一串
+      if (i > 0 && !list[i - 1].image) nodes.push(schema.text(" "));
+      nodes.push(schema.text(a.name, [schema.marks.link.create({ href: a.rel, title: null })]));
+    }
+  });
+  const frag = Fragment.fromArray(nodes);
+  let tr = view.state.tr;
+  if (at !== undefined) {
+    try {
+      tr = tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(at, tr.doc.content.size))));
+    } catch {
+      /* 落点不合法就用当前光标 */
+    }
+  }
+  const $from = tr.selection.$from;
+  const inline = $from.parent.inlineContent && $from.parent.type.spec.code !== true;
+  if (inline) {
+    tr = tr.replaceSelection(new Slice(frag, 0, 0));
+  } else {
+    const end = tr.doc.content.size;
+    tr = tr.insert(end, schema.nodes.paragraph.create(null, frag));
+    tr = tr.setSelection(Selection.atEnd(tr.doc));
+  }
+  // 链接标记不带到后面接着打的字上
+  tr = tr.setStoredMarks([]);
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+}
 
 export function memoDocPlugin(o: MemoDocPluginOpts): Plugin {
   return new Plugin({
@@ -217,6 +275,41 @@ export function memoDocPlugin(o: MemoDocPluginOpts): Plugin {
       return stampTransaction(state, o.now, inherit);
     },
     props: {
+      nodeViews: {
+        // 图片:备注里写的是相对路径(attachments/a.png),换成本机地址才加载得出来。
+        // 不写 update:属性一变 ProseMirror 自己重建这个节点视图。
+        image: (node) => {
+          const img = document.createElement("img");
+          const src = String(node.attrs.src ?? "");
+          img.className = "memo-img";
+          img.alt = String(node.attrs.alt ?? "");
+          if (node.attrs.title) img.title = String(node.attrs.title);
+          img.dataset.src = src;
+          img.src = o.imageSrc ? o.imageSrc(src) : src;
+          img.loading = "lazy";
+          img.addEventListener("error", () => img.classList.add("broken"), { once: true });
+          return { dom: img };
+        },
+      },
+      handleClickOn(_view, _pos, node, _nodePos, event, direct) {
+        if (!direct || node.type.name !== "image" || event.button !== 0) return false;
+        // 不拦截:照常选中图片(之后按删除键能删),同时打开预览
+        o.onOpen?.(String(node.attrs.src ?? ""), String(node.attrs.alt ?? ""));
+        return false;
+      },
+      handleDOMEvents: {
+        // 链接的默认跳转一律拦掉:应用的页面路由会把相对地址(attachments/…)当成站内跳转,
+        // 整页被带走;只读状态下浏览器自己也会跟着链接走。打开预览由下面的 handleClick 负责。
+        click(_view, event) {
+          if ((event.target as HTMLElement | null)?.closest?.("a")) event.preventDefault();
+          return false;
+        },
+      },
+      handleClick(_view, _pos, event) {
+        const a = (event.target as HTMLElement | null)?.closest?.("a[href]");
+        if (!a || event.button !== 0) return false;
+        return o.onOpen?.(a.getAttribute("href") ?? "", a.textContent ?? "") ?? false;
+      },
       decorations(state) {
         const decos: Decoration[] = [];
         state.doc.descendants((node, pos) => {
