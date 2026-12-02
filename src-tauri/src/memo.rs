@@ -4,7 +4,7 @@
 //! 会后」钳时间点、写成功后 emit `memos_changed`(行视图 + 整篇原文)。**不调 `admit_note`**:备注与录制
 //! writer、Aing、重转写不共享任何文件,录制中也能加改删(设计「定死的选择 2」)。
 
-use crate::store::{self, memos};
+use crate::store::{self, memo_files, memos};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -114,6 +114,77 @@ pub async fn edit_memo_line(
         Ok(())
     })
     .await
+}
+
+// ── 附件(图片/文件,存储规则见 store::memo_files) ──────────────────────────
+
+/// 这篇笔记的附件目录(绝对路径;不存在也返回——前端拼 asset 地址预览用)。
+#[tauri::command]
+pub fn memo_attachments_dir(app: AppHandle, note_id: String) -> Result<String, String> {
+    let dir = note_dir(&app, &note_id)?;
+    Ok(dir.join(memo_files::ATTACH_DIR).to_string_lossy().into_owned())
+}
+
+/// 拖进来 / 文件选择框选的本机文件:拷一份进附件目录。
+#[tauri::command]
+pub async fn memo_attach_path(app: AppHandle, note_id: String, path: String) -> Result<memo_files::Attachment, String> {
+    crate::off_main(move || {
+        let dir = note_dir(&app, &note_id)?;
+        memo_files::add_file(&dir, std::path::Path::new(&path)).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// 粘贴进来的内容(截图、复制的文件):请求体是原始字节(不走 JSON,免得大图被编码成数字
+/// 数组),笔记 id 与文件名放请求头(文件名经 encodeURIComponent,请求头只能是 ASCII)。
+#[tauri::command]
+pub async fn memo_attach_bytes(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<memo_files::Attachment, String> {
+    let header = |k: &str| {
+        request.headers().get(k).and_then(|v| v.to_str().ok()).map(memo_files::percent_decode).unwrap_or_default()
+    };
+    let (note_id, name) = (header("x-note-id"), header("x-file-name"));
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(crate::tr!("附件内容格式不对", "Malformed attachment payload"));
+    };
+    let bytes = bytes.clone();
+    crate::off_main(move || {
+        let dir = note_dir(&app, &note_id)?;
+        memo_files::add_bytes(&dir, &name, &bytes).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AttachmentText {
+    pub text: String,
+    /// 文件比给出的这段更长。
+    pub truncated: bool,
+}
+
+/// 文本附件的开头一段(预览用,最多 200KB)。
+#[tauri::command]
+pub async fn memo_attachment_text(app: AppHandle, note_id: String, rel: String) -> Result<AttachmentText, String> {
+    crate::off_main(move || {
+        let dir = note_dir(&app, &note_id)?;
+        let (text, truncated) = memo_files::read_text_head(&dir, &rel, 200_000).map_err(|e| e.to_string())?;
+        Ok(AttachmentText { text, truncated })
+    })
+    .await
+}
+
+/// 用系统默认应用打开附件,或在文件管理器里显示它。走 Rust 侧 opener(同 open_note_dir
+/// 先例,不依赖前端路径白名单);`rel` 只认 `attachments/<文件名>`,跳不出附件目录。
+#[tauri::command]
+pub fn memo_attachment_open(app: AppHandle, note_id: String, rel: String, reveal: bool) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = note_dir(&app, &note_id)?;
+    let path = memo_files::resolve(&dir, &rel).map_err(|e| e.to_string())?;
+    let res = if reveal {
+        app.opener().reveal_item_in_dir(&path)
+    } else {
+        app.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>)
+    };
+    res.map_err(|e| crate::tr!("打开附件失败: {e}", "Failed to open the attachment: {e}"))
 }
 
 /// 快捷键 / 托盘共用:不在录音中什么都不做;否则在按下的这一刻立即在文档末尾追加一行

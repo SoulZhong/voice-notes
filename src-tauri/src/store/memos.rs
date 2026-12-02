@@ -60,6 +60,7 @@ pub struct Memo {
     pub id: String,
     pub at_ms: u64,
     /// 去掉 Markdown 行首记号(`#`/`-`/`1.`/`>`/`- [ ]`)后的文字;时间标记为空串。
+    /// 附件引用写成 `[图片:名字]` / `[附件:名字]`(见 memo_files::humanize)。
     #[serde(default)]
     pub text: String,
     /// 这一行的 Markdown 原文(去掉时间注释)。导出按它原样排版。
@@ -375,7 +376,8 @@ pub fn parse_lines(doc: &str) -> Vec<Memo> {
                     md.push(' ');
                 }
                 md.push_str(body);
-                let first = unescape_md(strip_md_prefix(&md));
+                // 附件引用先换成 `[图片:名字]`/`[附件:名字]` 再去转义:视图文字不带 Markdown 链接
+                let first = unescape_md(&super::memo_files::humanize(strip_md_prefix(&md)));
                 let text = if first == MARKER { String::new() } else { first };
                 out.push(Memo { id: format!("L{}", i + 1), at_ms, text, md: md.trim_end().to_string(), line: i + 1 });
             }
@@ -477,6 +479,22 @@ pub struct ExportLine {
 /// 硬换行(行尾 `\`)连起来的多行段落是一个整体:前几行与末行同一时间点、同进同出(按时间
 /// 范围圈选导出时不会只剩半段,Codex 审出)。只有末行带时间注释,前几行 `stamped=false`。
 pub fn export_lines(doc: &str) -> Vec<ExportLine> {
+    export_lines_in(doc, None)
+}
+
+/// 同 [`export_lines`];给了笔记目录就把附件的相对路径换成本机绝对地址(导出的文件不在
+/// 笔记目录里,相对路径会断)。
+pub fn export_lines_in(doc: &str, note_dir: Option<&Path>) -> Vec<ExportLine> {
+    let mut lines = export_lines_raw(doc);
+    if let Some(dir) = note_dir {
+        for l in &mut lines {
+            l.md = super::memo_files::absolutize(&l.md, dir);
+        }
+    }
+    lines
+}
+
+fn export_lines_raw(doc: &str) -> Vec<ExportLine> {
     let raws: Vec<&str> = doc.lines().collect();
     let mut out = Vec::with_capacity(raws.len());
     let mut last = 0u64;
@@ -1028,6 +1046,18 @@ mod tests {
         let v = export_lines("早 <!-- 00:05 -->\n\n第一行\\\n第二行 <!-- 00:20 -->\n");
         assert_eq!((v[2].md.as_str(), v[2].at_ms, v[2].stamped), ("第一行\\", 20_000, false));
         assert_eq!((v[3].at_ms, v[3].stamped), (20_000, true));
+    }
+
+    #[test]
+    fn attachment_refs_read_as_placeholders_in_view_and_absolute_in_export() {
+        let doc = "![白板](attachments/白板.png) <!-- 00:05 -->\n\n- 见 [报价.pdf](attachments/报价.pdf) <!-- 00:09 -->\n";
+        let v = parse_lines(doc);
+        assert_eq!(v[0].text, "[图片:白板]");
+        assert_eq!(v[0].md, "![白板](attachments/白板.png)");
+        assert_eq!(v[1].text, "见 [附件:报价.pdf]");
+        let e = export_lines_in(doc, Some(Path::new("/n/1")));
+        assert_eq!(e[0].md, "![白板](file:///n/1/attachments/%E7%99%BD%E6%9D%BF.png)");
+        assert_eq!(export_lines(doc)[0].md, "![白板](attachments/白板.png)");
     }
 
     #[test]

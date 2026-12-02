@@ -3,6 +3,7 @@ pub mod align;
 pub mod audio;
 pub mod disk;
 pub mod edits;
+pub mod memo_files;
 pub mod memos;
 mod export;
 pub mod diagnostics;
