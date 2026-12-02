@@ -37,7 +37,9 @@ impl NoteStore {
         let fully_cut = |s: u64, e: u64| cuts.iter().any(|c| s >= c.start_ms && e <= c.end_ms);
         // 备注整篇作为一个小节放在正文前;圈选范围只带范围内的行(点判定 start ≤ t < end)。
         // 落在删减时段里的照样导出并标注(与界面一致)——备注永远属于用户,删减不动它。
-        let mut memos = super::memos::export_lines(&super::memos::load_doc(&self.note_dir(id)?).text);
+        // 附件的相对路径换成本机绝对地址:导出的文件不在笔记目录里,相对路径会断。
+        let note_dir = self.note_dir(id)?;
+        let mut memos = super::memos::export_lines_in(&super::memos::load_doc(&note_dir).text, Some(&note_dir));
         if let Some((s, e)) = range {
             memos.retain(|m| s <= m.at_ms && m.at_ms < e);
         }
@@ -268,7 +270,7 @@ fn memo_section(lines: &[Memo], cuts: &[CutRange], md: bool) -> String {
         let shown = if text == super::memos::MARKER { "🔖 时间标记" } else { text };
         let line = if !l.stamped {
             // 纯文本:原样保留行首空白(代码缩进有语义,Codex 审出),整体再缩进四格
-            if md { l.md.clone() } else { format!("    {}", l.md.trim_end()) }
+            if md { l.md.clone() } else { format!("    {}", super::memo_files::humanize(l.md.trim_end())) }
         } else if md {
             let clock = format!("`{}`", super::memos::fmt_clock(l.at_ms));
             if prefix.starts_with('#') {
@@ -280,7 +282,7 @@ fn memo_section(lines: &[Memo], cuts: &[CutRange], md: bool) -> String {
                 format!("{indent}{prefix} {clock} {shown}{cut_tag}")
             }
         } else {
-            let plain = if text == super::memos::MARKER { "时间标记".to_string() } else { super::memos::unescape_md(text) };
+            let plain = if text == super::memos::MARKER { "时间标记".to_string() } else { super::memos::unescape_md(&super::memo_files::humanize(text)) };
             format!("[{}] {plain}{cut_tag}", format_ts(l.at_ms))
         };
         body.push_str(&line);
