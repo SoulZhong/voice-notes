@@ -30,6 +30,7 @@ mod ailog;
 mod refine;
 pub mod retranscribe;
 mod graph;
+pub mod summarize; // AI 梳理:按选定的整理方式(skill)把一篇笔记提炼成要点,见 summarize/mod.rs
 
 /// devtools bin graph_rebuild 的入口:对指定数据根按现有账本重建图谱索引,返回统计行。
 /// 用于数据修复前在副本上演练(#847:迁移漏搬账本后的恢复)。
@@ -9618,6 +9619,20 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            summarize::commands::summarize_skill_list,
+            summarize::commands::summarize_skill_get,
+            summarize::commands::summarize_skill_save,
+            summarize::commands::summarize_skill_create,
+            summarize::commands::summarize_skill_import,
+            summarize::commands::summarize_skill_delete,
+            summarize::commands::summarize_skill_history,
+            summarize::commands::summarize_skill_version,
+            summarize::commands::summarize_skill_restore,
+            summarize::commands::summarize_status,
+            summarize::commands::summarize_run,
+            summarize::commands::summarize_get,
+            summarize::commands::summarize_save,
+            summarize::commands::summarize_delete,
             memo::note_memos,
             memo::memo_anchor_now,
             memo::memo_doc,

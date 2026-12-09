@@ -1130,6 +1130,20 @@
     </div>
   </section>
 
+  <!-- AI 梳理:整理方式(skill)管理入口,编辑页在 /ai/skills。 -->
+  <section>
+    <h2 class="section-title">{t("summarize.entry.sectionTitle")}</h2>
+    <div class="rows">
+      <div class="row">
+        <div class="row-info">
+          <span class="row-label">{t("summarize.entry.label")}</span>
+          <span class="row-desc">{t("summarize.entry.desc")}</span>
+        </div>
+        <Button variant="outline" size="sm" onclick={() => goto("/ai/skills")}>{t("summarize.entry.open")}</Button>
+      </div>
+    </div>
+  </section>
+
   <section>
     <h2 class="section-title">{t("ai.logs.sectionTitle")}</h2>
     <div class="rows">

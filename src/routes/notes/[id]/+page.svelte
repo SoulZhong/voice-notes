@@ -7,6 +7,8 @@
   import { recording } from "$lib/recording.svelte";
   import { recordRiskGate } from "$lib/recordRisk.svelte";
   import AiStateLabel from "$lib/AiStateLabel.svelte";
+  import SummaryDialog from "$lib/SummaryDialog.svelte"; // AI 梳理
+  import DigestView from "$lib/DigestView.svelte";
   import { onRefine, onRetranscribe, onMixedRegen, onNoteRenamed, onNoteRealigned } from "$lib/events";
   import {
     getNote,
@@ -190,7 +192,9 @@
   let repairing = $state(false);
   let refineRunFailed = $state(false);
   let refineErr = $state("");
-  let viewMode = $state<"refined" | "raw">("refined");
+  // "digest" = AI 梳理,与修订稿、原始逐字稿并列的第三个标签。
+  type ViewMode = "refined" | "raw" | "digest";
+  let viewMode = $state<ViewMode>("refined");
 
   // 文件重转写(三期):离线用盘上音频重转全文,覆盖原始逐字稿(自动备份)。
   // retransErr 复用 refineErr 同款粘性 banner 展示套路(本页无 toast 机制)。
@@ -217,6 +221,9 @@
   // 文件正在写,不做边写边播的半态。
   let tracks = $state<TrackInfo[]>([]);
   let player = $state<ReturnType<typeof AudioPlayer> | null>(null);
+  let summaryOpen = $state(false); // AI 梳理弹窗
+  let digestSelect = $state<string | null>(null); // 「AI 梳理」标签要显示的那一份
+  let digestRefresh = $state(0);
   let playerMs = $state(0);
   let playerPlaying = $state(false);
 
@@ -288,7 +295,8 @@
     refining ? "running" : refineRunFailed || refinedHasFailure ? "failed" : refinedAvailable ? "complete" : "idle",
   );
   /** 实际渲染的视图：viewMode 是用户意图，refinedAvailable=false 时无条件降级为 raw。 */
-  const effectiveView = $derived(refinedAvailable ? viewMode : "raw");
+  // 没有修订稿时降级为原始稿;AI 梳理不依赖修订稿,不降级。
+  const effectiveView = $derived<ViewMode>(viewMode === "digest" ? "digest" : refinedAvailable ? viewMode : "raw");
   /** 视图切换 segmented:无修订稿时该段置灰 + tooltip 原因(行为与旧 .link 版完全一致) */
   /** 标签页键盘:←/→ 在可用项间切换并移焦点(Tab 只停在当前项,同原分段控件)。 */
   function onTabKey(e: KeyboardEvent) {
@@ -298,7 +306,7 @@
     const next = enabled[(i + (e.key === "ArrowRight" ? 1 : -1) + enabled.length) % enabled.length];
     if (!next || next.id === effectiveView) return;
     e.preventDefault();
-    viewMode = next.id as "refined" | "raw";
+    viewMode = next.id as ViewMode;
     const host = (e.currentTarget as HTMLElement).parentElement;
     queueMicrotask(() => host?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
   }
@@ -310,6 +318,7 @@
       title: refinedAvailable ? undefined : t("notes.view.noRefined"),
     },
     { id: "raw", label: t("notes.view.raw") },
+    { id: "digest", label: t("summarize.tab.label") },
   ]);
   /** 原始稿中被 Aing 过滤掉的段（灰显用）。 */
   const discardedSeqs = $derived(new Set(refined?.discarded_seqs ?? []));
@@ -1836,7 +1845,7 @@
     // 联动的对象是原始逐字稿:正看修订稿就自动切过去(2026-09-04 用户点名)。
     // 切换后 .md-seg 由编辑器异步重建,此刻 querySelector 多半扑空——滚动交给
     // 下方高亮 effect 在 segmentsrendered 后补(scrollHintIntoView 幂等)。
-    if (effectiveView === "refined") viewMode = "raw";
+    if (effectiveView !== "raw") viewMode = "raw";
     rangeHintSeq = best;
     rangeHintEdge = which;
     scrollHintIntoView(best);
@@ -2238,7 +2247,7 @@
       留屏、徽章不刷、被拒文本不还原)。丢光标是这类离散命令的预期代价。 */
   function syncSegments(force = false) {
     const ed = segEditor;
-    if (!ed || !note || effectiveView === "refined") return;
+    if (!ed || !note || effectiveView !== "raw") return;
     if (!force && ed.hasFocus()) return;
     ed.setSegments(displaySegments, note.speakers ?? {});
   }
@@ -2632,6 +2641,14 @@
             </svg>
             <AiStateLabel state={aiState} label={t("notes.refine.label")} />
           </Button>
+          <!-- AI 梳理:按选定的 skill 提炼要点;与左边的 AI 整理(修订稿)互不读写。 -->
+          <Button
+            variant="outline"
+            class="h-8"
+            disabled={note.meta.state !== "complete"}
+            onclick={() => (summaryOpen = true)}
+            title={t("summarize.buttonHint")}
+          >{t("summarize.button")}</Button>
           <!-- 「更多」菜单:低频动作收拢(方案 C,2026-11-05 用户拍板):重新推断身份 / 导出 / 打开目录。
                开合 bind 到 exportMenuOpen;点外面/Esc 由组件自己关(window 的 click 关闭处理不管它,见 svelte:window 注释)。 -->
           <DropdownMenu.Root bind:open={exportMenuOpen}>
@@ -2964,7 +2981,7 @@
               tabindex={effectiveView === it.id ? 0 : -1}
               title={it.title}
               onclick={() => {
-                if (!it.disabled) viewMode = it.id as "refined" | "raw";
+                if (!it.disabled) viewMode = it.id as ViewMode;
               }}
               onkeydown={onTabKey}>{it.label}</button
             >
@@ -3069,7 +3086,7 @@
 
     <!-- 正文 + 备注栏两栏:备注栏 sticky 钉在吸顶操作栏下方,滚动仍归 layout 的 .main -->
     <div class="note-body" class:memo-open={memoColOpen} style="--memo-col-top: {topbarH}px">
-    <div class="transcript" class:live={playerPlaying} bind:this={transcriptEl}>
+    <div class="transcript" class:live={playerPlaying && effectiveView !== "digest"} bind:this={transcriptEl}>
       {#if effectiveView === "refined" && refined}
         <!-- 精修稿 WYSIWYG:MarkdownEditor(可编辑,mode="refined")+ 实体/徽章浮层。
              host div 只用来接收组件在编辑器根上派发的 entityhover/entityleave(不冒泡,
@@ -3090,6 +3107,15 @@
         {#if refined.paragraphs.length === 0}
           <p class="hint">{t("notes.hint.emptyRefined")}</p>
         {/if}
+      {:else if effectiveView === "digest"}
+        <!-- AI 梳理:按选定 skill 提炼的要点;[mm:ss] 点一下从该处播放。 -->
+        <DigestView
+          noteId={id}
+          refreshKey={digestRefresh}
+          selectId={digestSelect}
+          onJump={(ms) => playFrom({ start_ms: ms })}
+          onNew={() => (summaryOpen = true)}
+        />
       {:else}
         <!-- 原始稿 WYSIWYG:MarkdownEditor(可编辑,mode="segments")段结构锁定 + 浮层
              菜单/删除确认。canEdit 翻转是 NodeView 构造期快照(PM 不会为未变节点
@@ -3303,6 +3329,20 @@
          给一个安静的占位,避免"点了没反应"的错觉。error 分支已在上方单独渲染。 -->
     <p class="loading">{t("notes.loading")}</p>
   {/if}
+  <SummaryDialog
+    open={summaryOpen}
+    noteId={id}
+    onClose={() => {
+      summaryOpen = false;
+      digestRefresh++; // 弹窗里可能删过记录
+    }}
+    onShow={(runId) => {
+      summaryOpen = false;
+      digestSelect = runId;
+      digestRefresh++;
+      viewMode = "digest";
+    }}
+  />
 </main>
 
 <style>
