@@ -14,7 +14,8 @@
     "tauri": "tauri",
     "dev:app": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "dev:app:live": "tauri dev",
-    "e2e": "node e2e/run.mjs"
+    "e2e": "node e2e/run.mjs",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "license": "AGPL-3.0-only",
   "dependencies": {
