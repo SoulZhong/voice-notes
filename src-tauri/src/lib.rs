@@ -9348,6 +9348,18 @@ pub fn run() {
     // 的场景恰恰最该被看见)。失败只记日志,绝不影响启动。
     telemetry::init();
     let builder = tauri::Builder::default()
+        // 单实例必须第一个注册:第二个进程要在任何其它插件、setup(托盘、全局快捷键、
+        // 采集链、数据目录)动手之前就退出。实测开机时系统「登录项」与本应用自己写的
+        // 启动代理(下面的 autostart 插件)会各拉起一次,此前两个实例并存。
+        // 召回语义与托盘「打开主窗口」、dock Reopen 一致:show + set_focus。
+        // 不影响 `voice-notes mcp|notes|…` 等命令行分支:它们在 main() 里先行分流,到不了这里。
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // 一键更新:updater 查/下/装(签名校验,密钥见 tauri.conf plugins.updater),

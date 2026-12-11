@@ -29,6 +29,9 @@ tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
+# 单实例:登录项与启动代理并存、手滑双击时不再起出第二个完整应用(两个托盘、抢麦克风、
+# 同写一个数据目录)。第二次启动只把已有窗口叫到前台然后退出。
+tauri-plugin-single-instance = "2"
 # 产品分析与异常上报。默认特性含 async-client(需 tokio runtime),
 # 桌面端在 run() 里同步初始化,故只取 error-tracking。
 posthog-rs = { version = "0.19", default-features = false, features = ["error-tracking"] }
