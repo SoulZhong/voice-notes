@@ -267,7 +267,7 @@ fn auto_split_happy_path_reassigns_by_voice_and_closes_the_op() {
 fn single_voice_is_not_force_split_and_everything_is_restored() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_person(tmp.path(), "P1", "王虎");
+    seed_person(tmp.path(), "P1", "周强");
     let segs: Vec<(i16, &str)> = (0..16).map(|_| (AMP_A, "S1")).collect();
     let id = make_note(tmp.path(), &segs);
     env.nstore().assign_speaker_person(&id, "S1", "P1").unwrap();
@@ -375,7 +375,7 @@ fn interrupted_at_done_hook_cannot_cancel_and_resumes() {
 fn cancel_before_reassign_cleans_reservations_and_quarantine() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_person(tmp.path(), "P1", "王虎");
+    seed_person(tmp.path(), "P1", "周强");
     let id = mixed_note(tmp.path());
     env.nstore().assign_speaker_person(&id, "S1", "P1").unwrap();
     env.fail_next("ReserveSpeakers");
@@ -405,7 +405,7 @@ fn cancel_before_reassign_cleans_reservations_and_quarantine() {
 fn shared_person_stays_quarantined_until_the_last_holder_finishes() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_person(tmp.path(), "P1", "王虎");
+    seed_person(tmp.path(), "P1", "周强");
     let segs: Vec<(i16, &str)> = (0..8)
         .map(|i| (AMP_A, if i < 4 { "S1" } else { "S2" }))
         .collect();

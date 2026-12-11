@@ -325,7 +325,7 @@ mod tests {
         )
     }
 
-    const LIB: fn(&str) -> Option<String> = |p| (p == "P7").then(|| "王虎".to_string());
+    const LIB: fn(&str) -> Option<String> = |p| (p == "P7").then(|| "周强".to_string());
 
     /// 所有「关联」路径对字段的作用必须一致:这正是 #231 之前分歧的地方——
     /// 一键拆分收尾的条件关联不清本地名,取消关联后名字还挂着。
@@ -364,7 +364,7 @@ mod tests {
             ("relink_if(None)", |t| t.relink_if("S1", "P7", None, LIB)),
         ];
         for (label, f) in paths {
-            let mut t = table(&[("S1", meta("王虎", Some("P7"), Some("P7")))]);
+            let mut t = table(&[("S1", meta("周强", Some("P7"), Some("P7")))]);
             f(&mut t).unwrap();
             let m = t.get("S1").unwrap();
             assert_eq!(m.person_id, None, "{label}");
@@ -385,10 +385,10 @@ mod tests {
 
     #[test]
     fn unlink_keeps_name_when_library_is_unreadable_but_still_drops_hint() {
-        let mut t = table(&[("S1", meta("王虎", Some("P7"), Some("P7")))]);
+        let mut t = table(&[("S1", meta("周强", Some("P7"), Some("P7")))]);
         t.unlink("S1", |_| None).unwrap();
         let m = t.get("S1").unwrap();
-        assert_eq!(m.name, "王虎", "查不到库名就不猜");
+        assert_eq!(m.name, "周强", "查不到库名就不猜");
         assert_eq!(m.hint_person, None, "建议只看 id");
     }
 
@@ -422,7 +422,7 @@ mod tests {
     /// 打标 → 恢复原状是一对撤销:恢复后与打标前逐字段相同(名字、关联都回来)。
     #[test]
     fn mark_multi_then_restore_round_trips() {
-        let before = meta("王虎", Some("P7"), None);
+        let before = meta("周强", Some("P7"), None);
         let mut t = table(&[("S1", before.clone())]);
         t.mark_multi("S1").unwrap();
         assert!(t.get("S1").unwrap().multi_speaker);

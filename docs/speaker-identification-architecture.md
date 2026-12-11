@@ -111,7 +111,7 @@ flowchart LR
         SPK["speakers.json\nS3: {name, sources, person_id: P14}"]
     end
     SEG -- "S3" --> SPK
-    SPK -- "person_id 经 resolve 归一\n名字按库现名只读 join" --> LIB["声纹库\nP14 仲维建"]
+    SPK -- "person_id 经 resolve 归一\n名字按库现名只读 join" --> LIB["声纹库\nP14 冯涛"]
 ```
 
 **段落只存场内 S 号,人物关联只在 speakers.json 这一层**(`store/mod.rs:60-98`)。加载时只读 join、**绝不改盘**(`store/notes.rs:426-455`):person_id 先经 redirect 链 `resolve` 归一到合并后的人,再按库现名填充(本地改过名则本地优先)。这就是"改名/合并后历史笔记自动显示新名"的机制——**存 id 不存名**。
@@ -189,7 +189,7 @@ flowchart LR
 
 ## 2026-08-29 单均值宪法(Codex 复审后收口)
 
-P11 事故(一次手动误合并 + 三次自动归并 + 两次自动回灌,把用户本人的声音滚成「郑超敏」整档)之后,把"错误会自我强化"的传播链从代码层切断:
+P11 事故(一次手动误合并 + 三次自动归并 + 两次自动回灌,把用户本人的声音滚成「何静」整档)之后,把"错误会自我强化"的传播链从代码层切断:
 
 | 路径 | 之前 | 现在 |
 |---|---|---|

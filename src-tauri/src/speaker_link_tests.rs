@@ -203,7 +203,7 @@ fn seqs(p: &LinkPlan) -> Vec<u64> {
 fn plan_ordinary_speaker_takes_longest_until_ten_seconds_and_feeds_the_group() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     // 段长:3s 7s 4s 6s → 最长优先 7s+6s=13s ≥ 10s 即止
     let id = make_note(tmp.path(), &[3_000, 7_000, 4_000, 6_000], false);
     let p = plan_for(&env, &id, "P1", None, &[]);
@@ -221,7 +221,7 @@ fn plan_ordinary_speaker_takes_longest_until_ten_seconds_and_feeds_the_group() {
 fn plan_puts_the_auditioned_segment_first_then_fills_to_ten_seconds() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path(), &[3_000, 7_000, 4_000, 6_000], false);
     // 试听了 3s 的第 0 段:它打头,其后按最长补到够 10s(7s)
     let p = plan_for(&env, &id, "P1", Some(0), &[]);
@@ -232,7 +232,7 @@ fn plan_puts_the_auditioned_segment_first_then_fills_to_ten_seconds() {
 fn plan_selected_segments_are_used_as_is_or_not_at_all() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path(), &[3_000, 7_000, 4_000, 6_000], false);
     assert_eq!(
         seqs(&plan_for(&env, &id, "P1", Some(1), &[0, 2, 3])),
@@ -249,7 +249,7 @@ fn plan_selected_segments_are_used_as_is_or_not_at_all() {
 fn plan_split_born_only_uses_what_the_user_confirmed_and_never_feeds_the_group() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path(), &[3_000, 7_000, 4_000, 6_000], true);
     let p = plan_for(&env, &id, "P1", Some(1), &[2, 3]);
     assert_eq!(seqs(&p), vec![2, 3]);
@@ -275,7 +275,7 @@ fn plan_split_born_only_uses_what_the_user_confirmed_and_never_feeds_the_group()
 fn plan_retires_only_a_named_different_prior_and_merges_an_unnamed_one() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎"), ("P2", "李四"), ("P3", "")]);
+    seed_people(tmp.path(), &[("P1", "周强"), ("P2", "李四"), ("P3", "")]);
     let id = make_note(tmp.path(), &[6_000, 6_000], false);
     env.nstore().assign_speaker_person(&id, "S1", "P1").unwrap();
     let p = plan_for(&env, &id, "P2", None, &[]);
@@ -284,7 +284,7 @@ fn plan_retires_only_a_named_different_prior_and_merges_an_unnamed_one() {
         Some("P1"),
         "改指别的有名字的人:退旧人样本"
     );
-    assert_eq!(p.group_feedback, Some(Some(("P1".into(), "王虎".into()))));
+    assert_eq!(p.group_feedback, Some(Some(("P1".into(), "周强".into()))));
     assert_eq!(
         plan_for(&env, &id, "P1", None, &[]).retire_prior,
         None,
@@ -306,7 +306,7 @@ fn plan_retires_only_a_named_different_prior_and_merges_an_unnamed_one() {
 fn link_writes_the_sample_and_feeds_the_centroid() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path(), &[SEG_MS, SEG_MS], false);
     link_speaker_with(&env, &id, "S1", "P1", None, &[]).unwrap();
     assert_eq!(linked(&env, &id).as_deref(), Some("P1"), "笔记侧同步生效");
@@ -326,7 +326,7 @@ fn link_writes_the_sample_and_feeds_the_centroid() {
 fn unlinking_before_background_work_runs_makes_it_back_off() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path(), &[SEG_MS, SEG_MS], false);
     link_speaker_with(&env, &id, "S1", "P1", None, &[]).unwrap();
     // 关联在后台工作跑之前被别的路径解除(直接改笔记,不经 unlink_speaker_with——
@@ -347,7 +347,7 @@ fn unlinking_before_background_work_runs_makes_it_back_off() {
 fn relinking_to_another_named_person_retires_the_old_samples() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎"), ("P2", "李四")]);
+    seed_people(tmp.path(), &[("P1", "周强"), ("P2", "李四")]);
     let id = make_note(tmp.path(), &[SEG_MS, SEG_MS], false);
     link_speaker_with(&env, &id, "S1", "P1", None, &[]).unwrap();
     env.run_tasks();
@@ -370,7 +370,7 @@ fn relinking_to_another_named_person_retires_the_old_samples() {
 fn unlink_retires_traced_samples() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path(), &[SEG_MS, SEG_MS], false);
     link_speaker_with(&env, &id, "S1", "P1", None, &[]).unwrap();
     env.run_tasks();
@@ -386,7 +386,7 @@ fn unlink_retires_traced_samples() {
 fn renaming_to_a_different_name_relinks_to_a_new_person() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path(), &[SEG_MS, SEG_MS], false);
     link_speaker_with(&env, &id, "S1", "P1", None, &[]).unwrap();
     env.run_tasks();
@@ -405,11 +405,11 @@ fn renaming_to_a_different_name_relinks_to_a_new_person() {
 fn renaming_to_the_library_name_keeps_the_link() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path(), &[SEG_MS, SEG_MS], false);
     link_speaker_with(&env, &id, "S1", "P1", None, &[]).unwrap();
     env.run_tasks();
-    rename_speaker_with(&env, &id, "S1", "王虎", None, &[]).unwrap();
+    rename_speaker_with(&env, &id, "S1", "周强", None, &[]).unwrap();
     assert_eq!(linked(&env, &id).as_deref(), Some("P1"));
     env.run_tasks();
     assert_eq!(
@@ -425,7 +425,7 @@ fn renaming_to_an_ambiguous_name_unlinks_but_does_not_guess() {
     let env = FakeEnv::new(tmp.path());
     seed_people(
         tmp.path(),
-        &[("P1", "王虎"), ("P2", "张三"), ("P3", "张三")],
+        &[("P1", "周强"), ("P2", "张三"), ("P3", "张三")],
     );
     let id = make_note(tmp.path(), &[SEG_MS, SEG_MS], false);
     link_speaker_with(&env, &id, "S1", "P1", None, &[]).unwrap();
@@ -440,7 +440,7 @@ fn renaming_to_an_ambiguous_name_unlinks_but_does_not_guess() {
 fn rename_unlinks_only_the_expected_person() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎"), ("P2", "李四")]);
+    seed_people(tmp.path(), &[("P1", "周强"), ("P2", "李四")]);
     let id = make_note(tmp.path(), &[SEG_MS], false);
     env.nstore().assign_speaker_person(&id, "S1", "P2").unwrap();
     env.nstore()

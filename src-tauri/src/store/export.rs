@@ -803,7 +803,7 @@ mod tests {
             person_id: None,
             start_ms: 0,
             end_ms: 5_000,
-            text: "巨凡科技聊足球数据,巨凡科技很感兴趣".into(),
+            text: "远杭科技聊足球数据,远杭科技很感兴趣".into(),
             source_seqs: vec![],
             mentions: vec![
                 Mention { id: "m1".into(), entity: "ent_1".into(), start: 0, end: 4 },
@@ -822,7 +822,7 @@ mod tests {
             stages: RefineStages { filter: "done".into(), recluster: "done".into(), llm: "done".into(), entities: "done".into(), relations: "off".into() },
             discarded_seqs: vec![],
             entities: vec![
-                Entity { id: "ent_1".into(), kind: "org".into(), name: "巨凡科技".into(), aliases: vec![] },
+                Entity { id: "ent_1".into(), kind: "org".into(), name: "远杭科技".into(), aliases: vec![] },
                 Entity { id: "ent_2".into(), kind: "date".into(), name: "9月30日".into(), aliases: vec![] },
             ],
             graph_extraction: None,
@@ -834,7 +834,7 @@ mod tests {
         };
         let md = render_refined("标题", &doc, true);
         assert!(md.contains("## 关键实体"), "{md}");
-        assert!(md.contains("**巨凡科技** · 组织(提及 2 次)"), "{md}");
+        assert!(md.contains("**远杭科技** · 组织(提及 2 次)"), "{md}");
         assert!(!md.contains("9月30日"), "date 类型不进导出: {md}");
     }
 

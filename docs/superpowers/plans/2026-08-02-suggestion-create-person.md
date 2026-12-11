@@ -88,7 +88,7 @@ async function doNameAsNew(s: PersonMergeSuggestion, name: string) {
 
 - [ ] **Step 5: 仿真回归**(browse+mock,流程同前;截图 35-*.png)
 
-①打开换人弹层输入「朱伟杰」→ 列表空态 + create-row 出现;②点击 → mock 日志 `rename_person {id:"P2",name:"朱伟杰"}`、建议卡消失、侧栏出现「朱伟杰」;③输入「李四」(库中有精确同名)→ 不出 create-row;④failNext rename_person → 卡片级错误就地。mock 已有 rename_person 处理,无需改。console 0 错误。
+①打开换人弹层输入「唐毅」→ 列表空态 + create-row 出现;②点击 → mock 日志 `rename_person {id:"P2",name:"唐毅"}`、建议卡消失、侧栏出现「唐毅」;③输入「李四」(库中有精确同名)→ 不出 create-row;④failNext rename_person → 卡片级错误就地。mock 已有 rename_person 处理,无需改。console 0 错误。
 
 - [ ] **Step 6: 提交** `git add src/routes/speakers/+page.svelte && git commit -m "feat(tidy): 换人弹层检索无此人时可新建并就地命名"`
 

@@ -151,7 +151,7 @@ fn make_note(root: &std::path::Path) -> String {
         "generated_at": "t0",
         "stages": { "filter": "done", "recluster": "done", "llm": "done" },
         "paragraphs": [
-            { "speaker": "S1", "start_ms": 0, "end_ms": 4 * SEG_MS, "text": "我是王虎", "source_seqs": [0, 1, 2, 3] },
+            { "speaker": "S1", "start_ms": 0, "end_ms": 4 * SEG_MS, "text": "我是周强", "source_seqs": [0, 1, 2, 3] },
             { "speaker": "S2", "start_ms": 4 * SEG_MS, "end_ms": 8 * SEG_MS, "text": "你好", "source_seqs": [4, 5, 6, 7] },
         ]
     }))
@@ -249,7 +249,7 @@ fn auto_applied(env: &FakeEnv, id: &str) -> String {
 fn auto_apply_links_in_the_note_but_never_writes_the_library() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path());
     auto_applied(&env, &id);
     assert_eq!(linked(&env, &id, "S1").as_deref(), Some("P1"));
@@ -265,7 +265,7 @@ fn auto_apply_links_in_the_note_but_never_writes_the_library() {
 fn auto_apply_refuses_a_speaker_the_user_already_linked() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎"), ("P2", "李四")]);
+    seed_people(tmp.path(), &[("P1", "周强"), ("P2", "李四")]);
     let id = make_note(tmp.path());
     env.nstore().assign_speaker_person(&id, "S1", "P2").unwrap();
     write_identify(
@@ -286,7 +286,7 @@ fn auto_apply_refuses_a_speaker_the_user_already_linked() {
 fn receipt_is_revertible_while_the_link_still_holds() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎"), ("P2", "李四")]);
+    seed_people(tmp.path(), &[("P1", "周强"), ("P2", "李四")]);
     let id = make_note(tmp.path());
     auto_applied(&env, &id);
     let list = list_identify_suggestions_with(&env).unwrap();
@@ -312,7 +312,7 @@ fn receipt_is_revertible_while_the_link_still_holds() {
 fn suggestions_skip_speakers_the_user_already_linked() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎"), ("P2", "李四")]);
+    seed_people(tmp.path(), &[("P1", "周强"), ("P2", "李四")]);
     let id = make_note(tmp.path());
     write_identify(
         &env,
@@ -331,7 +331,7 @@ fn suggestions_skip_speakers_the_user_already_linked() {
 fn undo_clears_the_link_and_never_suggests_that_person_again() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path());
     let op = auto_applied(&env, &id);
     assert!(
@@ -358,7 +358,7 @@ fn undo_clears_the_link_and_never_suggests_that_person_again() {
 fn undo_refuses_when_the_user_already_relinked() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎"), ("P2", "李四")]);
+    seed_people(tmp.path(), &[("P1", "周强"), ("P2", "李四")]);
     let id = make_note(tmp.path());
     let op = auto_applied(&env, &id);
     env.nstore().assign_speaker_person(&id, "S1", "P2").unwrap();
@@ -379,7 +379,7 @@ fn undo_refuses_when_the_user_already_relinked() {
 fn acknowledging_feeds_the_library_once_confirmed() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path());
     let op = auto_applied(&env, &id);
     acknowledge_identify_with(&env, id.clone(), op.clone()).unwrap();
@@ -402,7 +402,7 @@ fn acknowledging_feeds_the_library_once_confirmed() {
 fn acknowledged_feedback_backs_off_if_the_user_relinked_meanwhile() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎"), ("P2", "李四")]);
+    seed_people(tmp.path(), &[("P1", "周强"), ("P2", "李四")]);
     let id = make_note(tmp.path());
     let op = auto_applied(&env, &id);
     acknowledge_identify_with(&env, id.clone(), op).unwrap();
@@ -426,7 +426,7 @@ fn crash_op(env: &FakeEnv, id: &str, stage: &str) {
         cluster: "S1".into(),
         seqs: S1.to_vec(),
         target_person: "P1".into(),
-        target_name: "王虎".into(),
+        target_name: "周强".into(),
         quote: String::new(),
         quote_type: String::new(),
         created_at: "t2".into(),
@@ -445,7 +445,7 @@ fn crash_op(env: &FakeEnv, id: &str, stage: &str) {
 fn recovery_rolls_forward_an_op_whose_link_already_landed() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path());
     write_identify(
         &env,
@@ -467,7 +467,7 @@ fn recovery_rolls_forward_an_op_whose_link_already_landed() {
 fn recovery_abandons_an_op_that_never_linked() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path());
     write_identify(
         &env,
@@ -514,7 +514,7 @@ fn applying_a_new_face_creates_the_person_or_cleans_up_on_failure() {
 fn rejecting_blocks_that_target_for_the_cluster() {
     let tmp = tempfile::tempdir().unwrap();
     let env = FakeEnv::new(tmp.path());
-    seed_people(tmp.path(), &[("P1", "王虎")]);
+    seed_people(tmp.path(), &[("P1", "周强")]);
     let id = make_note(tmp.path());
     write_identify(
         &env,

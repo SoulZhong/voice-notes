@@ -82,8 +82,8 @@ describe("filterPeople", () => {
 
 describe("sortPeopleAlpha", () => {
   it("中文名按拼音序", () => {
-    const people = [person("P1", "张三"), person("P2", "陈博"), person("P3", "郎佳奇")];
-    expect(sortPeopleAlpha(people).map((p) => p.name)).toEqual(["陈博", "郎佳奇", "张三"]);
+    const people = [person("P1", "张三"), person("P2", "蔡宁"), person("P3", "林嘉明")];
+    expect(sortPeopleAlpha(people).map((p) => p.name)).toEqual(["蔡宁", "林嘉明", "张三"]);
   });
 
   it("未命名按编号数值序,「说话人 2」<「说话人 10」", () => {
@@ -113,10 +113,10 @@ describe("sortPeopleBySamples", () => {
       mk("张三", ["2026-08-01T00:00:00+08:00"]),
       mk("李四", ["2026-08-01T00:00:00+08:00", "2026-08-20T00:00:00+08:00"]),
       mk("王五", ["2026-07-01T00:00:00+08:00", "2026-08-28T00:00:00+08:00"]),
-      mk("陈博", []),
+      mk("蔡宁", []),
       mk("赵六", ["2026-08-01T00:00:00+08:00"]),
     ];
-    expect(sortPeopleBySamples(people).map((p) => p.name)).toEqual(["王五", "李四", "张三", "赵六", "陈博"]);
+    expect(sortPeopleBySamples(people).map((p) => p.name)).toEqual(["王五", "李四", "张三", "赵六", "蔡宁"]);
   });
 });
 

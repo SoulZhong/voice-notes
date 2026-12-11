@@ -23,8 +23,8 @@ const person = (id: string, name: string, extra: Partial<PersonSummary> = {}): P
 });
 
 const idx = buildAttendeeIndex([
-  person("P1", "王宇琪", { emails: ["WangYuQi@corp.com"], name_pinyin: "wangyuqi" }),
-  person("P2", "杨振杰", { name_pinyin: "yangzhenjie" }),
+  person("P1", "李明轩", { emails: ["LiMingXuan@corp.com"], name_pinyin: "limingxuan" }),
+  person("P2", "宋建华", { name_pinyin: "songjianhua" }),
   person("P3", "", { emails: ["noname@corp.com"], name_pinyin: "noname" }),
 ]);
 
@@ -39,7 +39,7 @@ const cal = (attendees: { name: string; email: string; is_me: boolean }[]): Meta
 
 describe("buildAttendeeIndex", () => {
   it("邮箱归一小写,无名人物不进索引", () => {
-    expect(idx.byEmail.get("wangyuqi@corp.com")).toBe("王宇琪");
+    expect(idx.byEmail.get("limingxuan@corp.com")).toBe("李明轩");
     expect(idx.byEmail.has("noname@corp.com")).toBe(false);
     expect(idx.byPinyin.has("noname")).toBe(false);
   });
@@ -53,11 +53,11 @@ describe("buildAttendeeIndex", () => {
 
 describe("pinyinResolve", () => {
   it("去数字后全拼命中", () => {
-    expect(pinyinResolve("wangyuqi01@corp.com", idx)).toBe("王宇琪");
+    expect(pinyinResolve("limingxuan01@corp.com", idx)).toBe("李明轩");
   });
 
   it("「名.姓」序倒拼命中", () => {
-    expect(pinyinResolve("zhenjie.yang@corp.com", idx)).toBe("杨振杰");
+    expect(pinyinResolve("jianhua.song@corp.com", idx)).toBe("宋建华");
   });
 
   it("前缀为空或不命中给 null", () => {
@@ -68,15 +68,15 @@ describe("pinyinResolve", () => {
 
 describe("attendeeDisplay", () => {
   it("日历自带名优先", () => {
-    expect(attendeeDisplay({ name: " 张三 ", email: "wangyuqi@corp.com" }, idx)).toBe("张三");
+    expect(attendeeDisplay({ name: " 张三 ", email: "limingxuan@corp.com" }, idx)).toBe("张三");
   });
 
   it("其次邮箱命中,不分大小写", () => {
-    expect(attendeeDisplay({ name: "", email: "WANGYUQI@corp.com" }, idx)).toBe("王宇琪");
+    expect(attendeeDisplay({ name: "", email: "LIMINGXUAN@corp.com" }, idx)).toBe("李明轩");
   });
 
   it("再次拼音,最后邮箱前缀兜底", () => {
-    expect(attendeeDisplay({ name: "", email: "zhenjie.yang@corp.com" }, idx)).toBe("杨振杰");
+    expect(attendeeDisplay({ name: "", email: "jianhua.song@corp.com" }, idx)).toBe("宋建华");
     expect(attendeeDisplay({ name: "", email: "lisi@corp.com" }, idx)).toBe("lisi");
     expect(attendeeDisplay({ name: "", email: "" }, idx)).toBe("");
   });
@@ -100,17 +100,17 @@ describe("attendeeEntries", () => {
     const meta: Meta = {
       calendar: cal([
         { name: "", email: "me@corp.com", is_me: true },
-        { name: "", email: "wangyuqi@corp.com", is_me: false },
+        { name: "", email: "limingxuan@corp.com", is_me: false },
         { name: "", email: "gone@corp.com", is_me: false },
-        { name: "王宇琪", email: "dup@corp.com", is_me: false },
-        { name: "", email: "zhenjie.yang@corp.com", is_me: false },
+        { name: "李明轩", email: "dup@corp.com", is_me: false },
+        { name: "", email: "jianhua.song@corp.com", is_me: false },
       ]),
-      attendees: ["赵六", "杨振杰", "", "赵六"],
+      attendees: ["赵六", "宋建华", "", "赵六"],
       attendees_removed: ["gone@corp.com"],
     };
     expect(attendeeEntries(meta, idx)).toEqual([
-      { name: "王宇琪", email: "wangyuqi@corp.com" },
-      { name: "杨振杰", email: "zhenjie.yang@corp.com" },
+      { name: "李明轩", email: "limingxuan@corp.com" },
+      { name: "宋建华", email: "jianhua.song@corp.com" },
       { name: "赵六", email: "" },
     ]);
   });

@@ -1649,7 +1649,7 @@ mod tests {
             llm_model: None,
             stages: RefineStages { filter: "done".into(), recluster: "done".into(), llm: "done".into(), entities: "done".into(), relations: "off".into() },
             discarded_seqs: vec![],
-            entities: vec![Entity { id: "ent_1".into(), kind: "org".into(), name: "聚凡科技".into(), aliases: vec![] }],
+            entities: vec![Entity { id: "ent_1".into(), kind: "org".into(), name: "远航科技".into(), aliases: vec![] }],
             graph_extraction: None,
             relations: vec![crate::store::RelationFact {
                 id: "rel1".into(),
@@ -1672,7 +1672,7 @@ mod tests {
                 person_id: None,
                 start_ms: 0,
                 end_ms: 5_000,
-                text: "聚凡科技想跟灯塔计划合作".into(),
+                text: "远航科技想跟灯塔计划合作".into(),
                 source_seqs: vec![],
                 mentions: vec![],
             }],
@@ -1681,19 +1681,19 @@ mod tests {
         write_refined_atomic(&dir, &doc).unwrap();
 
         // 增:灯塔计划入表并找到提及;重复名跳过
-        let n = add_note_entities(&dir, "n1", &[("灯塔计划".into(), "project".into()), ("聚凡科技".into(), "org".into())]).unwrap();
+        let n = add_note_entities(&dir, "n1", &[("灯塔计划".into(), "project".into()), ("远航科技".into(), "org".into())]).unwrap();
         assert_eq!(n, 1, "重复名跳过");
         let d = load_aing_file(&dir).unwrap().unwrap();
         let dt = d.entities.iter().find(|e| e.name == "灯塔计划").unwrap();
         assert!(d.paragraphs[0].mentions.iter().any(|m| m.entity == dt.id), "新增自动找提及");
 
         // 改名:旧名转别名,原提及区间仍在(旧写法仍被找到)
-        let (old, kind) = rename_note_entity(&dir, "n1", "ent_1", "巨凡科技").unwrap();
-        assert_eq!((old.as_str(), kind.as_str()), ("聚凡科技", "org"));
+        let (old, kind) = rename_note_entity(&dir, "n1", "ent_1", "远杭科技").unwrap();
+        assert_eq!((old.as_str(), kind.as_str()), ("远航科技", "org"));
         let d = load_aing_file(&dir).unwrap().unwrap();
         let e1 = d.entities.iter().find(|e| e.id == "ent_1").unwrap();
-        assert_eq!(e1.name, "巨凡科技");
-        assert!(e1.aliases.iter().any(|a| a == "聚凡科技"), "旧名转别名");
+        assert_eq!(e1.name, "远杭科技");
+        assert!(e1.aliases.iter().any(|a| a == "远航科技"), "旧名转别名");
         assert!(d.paragraphs[0].mentions.iter().any(|m| m.entity == "ent_1"), "提及不丢(按别名命中)");
         // 撞名拒绝(该走合并,文案里指路)
         let err = rename_note_entity(&dir, "n1", "ent_1", "灯塔计划").unwrap_err().to_string();
@@ -1746,9 +1746,9 @@ mod tests {
             stages: RefineStages { filter: "done".into(), recluster: "done".into(), llm: "done".into(), entities: "done".into(), relations: "off".into() },
             discarded_seqs: vec![],
             entities: vec![
-                Entity { id: "ent_1".into(), kind: "person".into(), name: "郎佳奇".into(), aliases: vec!["小郎".into()] },
-                Entity { id: "ent_2".into(), kind: String::new(), name: "郎工".into(), aliases: vec![] },
-                Entity { id: "ent_3".into(), kind: "org".into(), name: "聚凡科技".into(), aliases: vec![] },
+                Entity { id: "ent_1".into(), kind: "person".into(), name: "林嘉明".into(), aliases: vec!["小林".into()] },
+                Entity { id: "ent_2".into(), kind: String::new(), name: "林工".into(), aliases: vec![] },
+                Entity { id: "ent_3".into(), kind: "org".into(), name: "远航科技".into(), aliases: vec![] },
             ],
             graph_extraction: None,
             relations: vec![
@@ -1765,7 +1765,7 @@ mod tests {
                 person_id: None,
                 start_ms: 0,
                 end_ms: 5_000,
-                text: "郎佳奇和郎工是同一个人,都在聚凡科技".into(),
+                text: "林嘉明和林工是同一个人,都在远航科技".into(),
                 source_seqs: vec![],
                 mentions: vec![],
             }],
@@ -1788,15 +1788,15 @@ mod tests {
             merge_note_entities(&dir, "n1", "ent_2", "ent_1").unwrap();
         assert_eq!(
             (loser.as_str(), winner.as_str(), kind.as_str(), loser_kind.as_str()),
-            ("郎工", "郎佳奇", "person", ""),
+            ("林工", "林嘉明", "person", ""),
             "败方 kind 也要回给命令层:人实体不进账本这条纪律对败方同样成立"
         );
 
         let d = load_aing_file(&dir).unwrap().unwrap();
         assert!(d.entities.iter().all(|e| e.id != "ent_2"), "败方出表");
         let w = d.entities.iter().find(|e| e.id == "ent_1").unwrap();
-        assert!(w.aliases.iter().any(|a| a == "郎工"), "败方本名转胜方别名");
-        assert!(w.aliases.iter().any(|a| a == "小郎"), "败方原有别名也带过来");
+        assert!(w.aliases.iter().any(|a| a == "林工"), "败方本名转胜方别名");
+        assert!(w.aliases.iter().any(|a| a == "小林"), "败方原有别名也带过来");
         // 提及:败方那些**改指**胜方,总数不减(不是删)
         assert!(d.paragraphs[0].mentions.iter().all(|m| m.entity != "ent_2"));
         assert_eq!(
@@ -1825,7 +1825,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("20260101-000003");
         std::fs::create_dir_all(&dir).unwrap();
-        let text = "郎工负责灯塔计划";
+        let text = "林工负责灯塔计划";
         let mut doc = RefinedDoc {
             llm_failed_paragraphs: vec![],
             schema_version: REFINED_SCHEMA_VERSION,
@@ -1838,8 +1838,8 @@ mod tests {
             stages: RefineStages { filter: "done".into(), recluster: "done".into(), llm: "done".into(), entities: "done".into(), relations: "done".into() },
             discarded_seqs: vec![],
             entities: vec![
-                Entity { id: "ent_1".into(), kind: "person".into(), name: "郎佳奇".into(), aliases: vec![] },
-                Entity { id: "ent_2".into(), kind: "person".into(), name: "郎工".into(), aliases: vec![] },
+                Entity { id: "ent_1".into(), kind: "person".into(), name: "林嘉明".into(), aliases: vec![] },
+                Entity { id: "ent_2".into(), kind: "person".into(), name: "林工".into(), aliases: vec![] },
                 Entity { id: "ent_3".into(), kind: "project".into(), name: "灯塔计划".into(), aliases: vec![] },
             ],
             graph_extraction: None,
@@ -1923,8 +1923,8 @@ mod tests {
             stages: RefineStages { filter: "done".into(), recluster: "done".into(), llm: "done".into(), entities: "done".into(), relations: "off".into() },
             discarded_seqs: vec![],
             entities: vec![
-                Entity { id: "ent_1".into(), kind: "person".into(), name: "郎佳奇".into(), aliases: vec![] },
-                Entity { id: "ent_2".into(), kind: "org".into(), name: "聚凡科技".into(), aliases: vec!["聚凡".into()] },
+                Entity { id: "ent_1".into(), kind: "person".into(), name: "林嘉明".into(), aliases: vec![] },
+                Entity { id: "ent_2".into(), kind: "org".into(), name: "远航科技".into(), aliases: vec!["远航".into()] },
             ],
             graph_extraction: None,
             relations: vec![],
@@ -1937,7 +1937,7 @@ mod tests {
                 person_id: None,
                 start_ms: 0,
                 end_ms: 5_000,
-                text: "郎工今天来了,郎佳奇也在".into(),
+                text: "林工今天来了,林嘉明也在".into(),
                 source_seqs: vec![],
                 mentions: vec![],
             }],
@@ -1951,10 +1951,10 @@ mod tests {
         let count = |d: &RefinedDoc| d.paragraphs[0].mentions.iter().filter(|m| m.entity == "ent_1").count();
         let before = count(&load_aing_file(&dir).unwrap().unwrap());
 
-        // 加别名「郎工」→ 正文里那处立刻算进提及
-        set_note_entity_aliases(&dir, "n1", "ent_1", &["郎工".into()]).unwrap();
+        // 加别名「林工」→ 正文里那处立刻算进提及
+        set_note_entity_aliases(&dir, "n1", "ent_1", &["林工".into()]).unwrap();
         let d = load_aing_file(&dir).unwrap().unwrap();
-        assert_eq!(d.entities.iter().find(|e| e.id == "ent_1").unwrap().aliases, vec!["郎工".to_string()]);
+        assert_eq!(d.entities.iter().find(|e| e.id == "ent_1").unwrap().aliases, vec!["林工".to_string()]);
         assert_eq!(count(&d), before + 1, "加别名应立刻多认出一处提及");
 
         // 清空别名 → 按它命中的提及一并消失(这是别名的定义)
@@ -1964,21 +1964,21 @@ mod tests {
         assert_eq!(count(&d), before, "删别名应把按它命中的提及一并撤掉");
 
         // 归一去重 + 丢掉与本名相同的冗余别名
-        set_note_entity_aliases(&dir, "n1", "ent_1", &["郎工".into(), " 郎工 ".into(), "郎佳奇".into(), "".into()]).unwrap();
+        set_note_entity_aliases(&dir, "n1", "ent_1", &["林工".into(), " 林工 ".into(), "林嘉明".into(), "".into()]).unwrap();
         assert_eq!(
             load_aing_file(&dir).unwrap().unwrap().entities.iter().find(|e| e.id == "ent_1").unwrap().aliases,
-            vec!["郎工".to_string()],
+            vec!["林工".to_string()],
             "重复/空白/与本名相同的一律丢"
         );
 
         // 撞别的实体的名或别名 → 拒,且盘上不动
-        for clash in ["聚凡科技", "聚凡"] {
+        for clash in ["远航科技", "远航"] {
             let err = set_note_entity_aliases(&dir, "n1", "ent_1", &[clash.into()]).unwrap_err().to_string();
             assert!(err.contains("合并"), "撞名要指路合并: {err}");
         }
         assert_eq!(
             load_aing_file(&dir).unwrap().unwrap().entities.iter().find(|e| e.id == "ent_1").unwrap().aliases,
-            vec!["郎工".to_string()],
+            vec!["林工".to_string()],
             "被拒时别名表原样保留"
         );
         assert!(set_note_entity_aliases(&dir, "n1", "ent_9", &[]).is_err(), "不存在的实体要报错");
@@ -2571,7 +2571,7 @@ mod tests {
         speakers.insert("S2".into(), meta("现场名", None)); // 只有本地名
         // 关联后又手动改名(rename_speaker 对已关联者"只改显示名不动库"):
         // 本地名必须压过库名,与前端 speakerLabel 同序(2026-09-08 用户实报:
-        // 界面陈伟丹、导出曾老师)。
+        // 界面孔丽、导出方老师)。
         speakers.insert("S3".into(), meta("本地改名", Some("P1")));
         let segments = vec![
             crate::store::SegmentRecord { seq: 0, source: "mic".into(), text: "a".into(), start_ms: 0, end_ms: 1000, speaker: Some("S1".into()), rms: None, multi: None },

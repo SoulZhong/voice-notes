@@ -182,7 +182,7 @@ pub struct PersonSummary {
     /// 把企微日历的拼音邮箱解析成中文名(2026-09-18:企微订阅日历参会人无姓名字段)。
     #[serde(default)]
     pub emails: Vec<String>,
-    /// 人名全拼(小写无分隔,如 王宇琪→wangyuqi;非汉字字符原样小写)。与会人员
+    /// 人名全拼(小写无分隔,如 李明轩→limingxuan;非汉字字符原样小写)。与会人员
     /// 展示用它把拼音邮箱前缀对回中文名——企微邮箱前缀即人名拼音。
     #[serde(default)]
     pub name_pinyin: String,

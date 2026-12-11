@@ -23,11 +23,11 @@ export const transcriptSegmentSchema = $nodeSchema("transcript_segment", () => (
     /** 徽章上那行字。**它必须进 attrs**,哪怕 NodeView 自己也能算出来。
      *
      *  显示名不是段的属性,而是外部 speakers 映射算出来的:同一个 `speaker: "S4"`,
-     *  在关联到声纹库人物之前显示「新说话人 4」、之后显示「刘光浚」。而 ProseMirror
+     *  在关联到声纹库人物之前显示「新说话人 4」、之后显示「秦朗」。而 ProseMirror
      *  判定节点是否变化只看 type/attrs/content——三者全同就 `node.eq()`,DOM 更新算法
      *  直接复用旧 NodeView,既不重建也不调 update()。于是**即便整份 replaceWith 重建
      *  文档,徽章也永远停在第一次渲染的那个名字上**(2026-08-19 线上 bug:段落显示
-     *  「新说话人 4」而顶部胶囊与改派菜单同时显示「刘光浚」,同一份数据两个答案)。
+     *  「新说话人 4」而顶部胶囊与改派菜单同时显示「秦朗」,同一份数据两个答案)。
      *
      *  把显示名放进 attrs,人物一变节点就不再 eq,PM 才看得见这个变化。
      *  不参与 docSkeleton(只读 seq/speaker),因此不会被 segmentLockPlugin 误伤。 */

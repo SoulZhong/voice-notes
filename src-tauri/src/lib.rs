@@ -6387,7 +6387,7 @@ fn rename_speaker(
         );
     }
     // 改名 = 指认(2026-09-08 用户点名:"不是已经修改了说话人了吗,为什么还关联着
-    // 曾老师"):规则见 speaker_link::rename_speaker_with。
+    // 方老师"):规则见 speaker_link::rename_speaker_with。
     speaker_link::rename_speaker_with(
         &TauriEnv(app),
         &note_id,
@@ -6946,7 +6946,7 @@ fn kg_id_for_note_entity(app: &AppHandle, note_id: &str, entity_id: &str) -> Opt
 }
 
 /// 人名 → 全拼(小写无分隔;非汉字字符原样小写,忽略空白)。企微邮箱前缀即人名
-/// 拼音,与会人员展示靠它把 wangyuqi@… 对回「王宇琪」(2026-09-18)。多音字取
+/// 拼音,与会人员展示靠它把 limingxuan@… 对回「李明轩」(2026-09-18)。多音字取
 /// 首读音——姓氏多音(曾/单/解)会错拼,学习回路(指认即记邮箱)兜底。
 fn name_to_pinyin(name: &str) -> String {
     use pinyin::ToPinyin;
@@ -9885,31 +9885,31 @@ mod attendees_prior_tests {
     fn merges_calendar_and_manual_attendees() {
         assert!(attendees_prior(&meta(None, &[])).is_none());
 
-        let only_manual = attendees_prior(&meta(None, &["孙柯", "王磊"])).unwrap();
+        let only_manual = attendees_prior(&meta(None, &["吴凡", "许亮"])).unwrap();
         assert_eq!(only_manual.match_kind, "manual-attendees");
         assert_eq!(
             only_manual.attendees.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
-            vec!["孙柯", "王磊"]
+            vec!["吴凡", "许亮"]
         );
 
         let cal = CalendarSnapshot {
             event_id: "e1".into(),
             title: "周会".into(),
-            attendees: vec![CalendarAttendee { name: "孙柯".into(), email: "sk@x.com".into(), is_me: false }],
+            attendees: vec![CalendarAttendee { name: "吴凡".into(), email: "sk@x.com".into(), is_me: false }],
             matched_at: "t".into(),
             match_kind: "auto".into(),
         };
-        let merged = attendees_prior(&meta(Some(cal.clone()), &["孙柯", "王磊"])).unwrap();
+        let merged = attendees_prior(&meta(Some(cal.clone()), &["吴凡", "许亮"])).unwrap();
         assert_eq!(merged.title, "周会", "日历字段保留");
         let names: Vec<_> = merged.attendees.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, vec!["孙柯", "王磊"], "同名不重复,手动名并入");
+        assert_eq!(names, vec!["吴凡", "许亮"], "同名不重复,手动名并入");
         assert_eq!(merged.attendees[0].email, "sk@x.com", "日历侧邮箱保留(邮箱先验不丢)");
 
         // 本篇隐藏名单:按邮箱键剔除日历参会人,先验不再往没来的人身上靠
         let mut m = meta(Some(cal), &[]);
         m.attendees_removed = vec!["sk@x.com".into()];
         let filtered = attendees_prior(&m).unwrap();
-        assert!(filtered.attendees.iter().all(|a| a.name != "孙柯"), "隐藏键(邮箱)剔除");
+        assert!(filtered.attendees.iter().all(|a| a.name != "吴凡"), "隐藏键(邮箱)剔除");
     }
 }
 

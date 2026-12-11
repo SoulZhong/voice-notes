@@ -7,7 +7,7 @@ type AttendeeLike = { name: string; email: string };
 
 /** 日历参会人显示名解析所需的声纹库索引(由人物列表一次建好,笔记页与录制页共用)。 */
 export type AttendeeIndex = {
-  /** 档案邮箱(小写)→ 人名:确认关联时记过邮箱,wangyuqi@… → 王宇琪。 */
+  /** 档案邮箱(小写)→ 人名:确认关联时记过邮箱,limingxuan@… → 李明轩。 */
   byEmail: Map<string, string>;
   /** 人名全拼(小写无分隔)→ 人名:拼音邮箱前缀的兜底。 */
   byPinyin: Map<string, string>;
@@ -25,7 +25,7 @@ export function buildAttendeeIndex(people: PersonSummary[] | null | undefined): 
 }
 
 /** 拼音兜底:邮箱前缀(去点/去数字)与库中人名全拼比对;带点的企微前缀是
-    「名.姓」序(zhenjie.yang),再试倒序拼接(yangzhenjie→杨振杰)。 */
+    「名.姓」序(jianhua.song),再试倒序拼接(songjianhua→宋建华)。 */
 export function pinyinResolve(email: string, idx: AttendeeIndex): string | null {
   const local = email.split("@")[0]?.toLowerCase().replace(/\d+/g, "") ?? "";
   if (!local) return null;

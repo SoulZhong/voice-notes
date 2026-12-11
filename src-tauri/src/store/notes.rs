@@ -1186,18 +1186,18 @@ mod tests {
         )
         .unwrap();
         store
-            .set_attendees("20260101-000003", &[" 孙柯 ".into(), "".into(), "孙柯".into(), "仲维建".into()])
+            .set_attendees("20260101-000003", &[" 吴凡 ".into(), "".into(), "吴凡".into(), "冯涛".into()])
             .unwrap();
         let meta = store.load("20260101-000003").unwrap().meta;
-        assert_eq!(meta.attendees, vec!["孙柯", "仲维建"], "trim+去重保序");
+        assert_eq!(meta.attendees, vec!["吴凡", "冯涛"], "trim+去重保序");
         // 整串多分隔符(中英文逗号/分号/顿号)一次拆开;英文名内的空格不拆
         store
-            .set_attendees("20260101-000003", &["仲维建，王京,曲凯乐；张利文;毛老师、John Smith，".into()])
+            .set_attendees("20260101-000003", &["冯涛，韩雪,马俊；杜鹏;胡老师、John Smith，".into()])
             .unwrap();
         let meta = store.load("20260101-000003").unwrap().meta;
         assert_eq!(
             meta.attendees,
-            vec!["仲维建", "王京", "曲凯乐", "张利文", "毛老师", "John Smith"],
+            vec!["冯涛", "韩雪", "马俊", "杜鹏", "胡老师", "John Smith"],
             "多分隔符拆分;空格保留在英文名内"
         );
         store.set_attendees("20260101-000003", &[]).unwrap();
@@ -1691,7 +1691,7 @@ mod tests {
     ///
     /// 根因是一条只对 assign_speaker_person 成立的不变式被当成了全局成立:
     /// assign_speaker_person_if(一键拆分收尾)只写 person_id、不动 name,盘上因此
-    /// 真实存在 `name=「王虎」+ person_id=P7` 这种表项(用户库里就有),取消关联
+    /// 真实存在 `name=「周强」+ person_id=P7` 这种表项(用户库里就有),取消关联
     /// 只清 person_id,名字照样显示。
     ///
     /// 本用例同时钉住**收窄后的判据**:本地名等于库里那个人的现名才清(那名字本就
@@ -1709,7 +1709,7 @@ mod tests {
             serde_json::json!({
                 "schema_version": 1,
                 "next_person": 8,
-                "people": { "P7": { "name": "王虎", "total_ms": 0, "last_seen": "" } }
+                "people": { "P7": { "name": "周强", "total_ms": 0, "last_seen": "" } }
             })
             .to_string(),
         )
@@ -1729,9 +1729,9 @@ mod tests {
 
         // ① 本地名 == 库现名 → 取消关联应一并清掉
         let id = make_spk_note(&notes, &[("甲", Some("S1"))], &["S1"]);
-        link_with_name(&id, "王虎");
+        link_with_name(&id, "周强");
         let n = store.load(&id).unwrap();
-        assert_eq!(n.speakers["S1"].name, "王虎", "前提:本地名与库名同字");
+        assert_eq!(n.speakers["S1"].name, "周强", "前提:本地名与库名同字");
         assert_eq!(n.speakers["S1"].person_id.as_deref(), Some("P7"));
 
         store.clear_speaker_person(&id, "S1").unwrap();
