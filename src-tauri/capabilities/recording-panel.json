@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "recording-panel",
+  "description": "录音浮窗只读展示状态、转发结束意图和拖动本窗口",
+  "windows": ["recording-panel"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit-to", "core:window:allow-start-dragging"]
+}

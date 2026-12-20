@@ -6732,6 +6732,7 @@ dependencies = [
  "bzip2 0.5.2",
  "cc",
  "chrono",
+ "core-foundation-sys",
  "coreaudio-rs 0.12.1",
  "cpal",
  "crossbeam-channel",

@@ -8,6 +8,14 @@ export const zh = {
   // 计时后缀:只在非正常态出条(正常录制由呼吸红点交代)。error/recording/stopped/ready 随
   // 旧的右上状态标签一起删除——出错有下方专门的红色详情行,不再走这里。
   "record.status.paused": "已暂停",
+  "record.panel.live": "录音中",
+  "record.panel.stop": "结束",
+  "record.panel.stopLabel": "结束并保存录音",
+  "record.panel.quiet": "已 5 分钟未识别到语音，仍在录音",
+  "record.panel.unlocked": "屏幕已解锁，录音仍在继续",
+  "record.panel.failed": "未能结束录音，请重试或返回主窗口",
+  "record.panel.retry": "未结束，请重试",
+  "record.panel.move": "拖动浮窗",
 
   // 控制钮
   "record.btn.stopping": "正在停止…",
@@ -107,6 +115,14 @@ export const en = {
   "record.title": "Live Transcription",
 
   "record.status.paused": "Paused",
+  "record.panel.live": "Recording",
+  "record.panel.stop": "End",
+  "record.panel.stopLabel": "End and save recording",
+  "record.panel.quiet": "No speech detected for 5 minutes",
+  "record.panel.unlocked": "Screen unlocked. Still recording.",
+  "record.panel.failed": "Couldn’t stop. Retry in the main window.",
+  "record.panel.retry": "Couldn’t stop. Retry.",
+  "record.panel.move": "Drag to move",
 
   "record.btn.stopping": "Stopping…",
   "record.status.finishing": "Stopped · finishing the last few lines",

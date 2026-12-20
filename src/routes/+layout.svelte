@@ -9,6 +9,7 @@
   import Sidebar from "$lib/Sidebar.svelte";
   import WelcomeOverlay from "$lib/WelcomeOverlay.svelte";
   import { recording } from "$lib/recording.svelte";
+  import { setupRecordingPanel } from "$lib/recordingPanel.svelte";
   import { tidy } from "$lib/tidy.svelte";
   import { getSettings, setSettings, modelsStatus, type ModelsStatus } from "$lib/models";
   import { applyTheme } from "$lib/theme";
@@ -39,14 +40,15 @@
 
   let { children } = $props();
 
-  // 两个「裸」路由不挂侧栏、不跑主窗口的启动副作用(录制监听会在停录时 goto 笔记页、播放态
+  // 「裸」路由不挂侧栏、不跑主窗口的启动副作用(录制监听会在停录时 goto 笔记页、播放态
   // 上报会冲掉主窗口的播放态、升级检查/欢迎页/侧栏都不属于它们),只设主题与语言:
-  // - /memo-panel:备注浮窗,另一个 webview 窗口;
+  // - /memo-panel、/recording-panel:备注浮窗和录音浮窗,独立 webview 窗口;
   // - /ui-gallery:开发用主题预览台,不在 Tauri 里也要能打开(无头浏览器截图)。
-  // 按窗口加载时的路径判定,两者都不会在内部导航到别的路由。
+  // 按窗口加载时的路径判定,这些窗口都不会在内部导航到别的路由。
   const bare =
-    typeof window !== "undefined" && /^\/(memo-panel|ui-gallery)(\/|$)/.test(window.location.pathname);
+    typeof window !== "undefined" && /^\/(memo-panel|recording-panel|ui-gallery)(\/|$)/.test(window.location.pathname);
   const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  if (inTauri && !bare) setupRecordingPanel();
 
   // 迷你播放浮层的显示判定复用同一个纯函数(与 MiniPlayer.svelte 内部判定同源),
   // 避免这里再造一份、和浮层实际是否渲染不同步——那样安全区可能在浮层没显示时白留一块空白,
@@ -133,16 +135,17 @@
   // 整理收件箱全局驱动:挂载即跑一次(应用启动),之后随 peopleVersion(录制停止
   // /人物增删改)重算——不锁在人物页签,自动归并不等用户逛到那儿才发生。
   $effect(() => {
+    if (bare) return;
     void recording.peopleVersion;
     void tidy.refresh();
   });
 
   // 位置事件的全局订阅:放这里而不是 AudioPlayer 里——组件一卸载订阅就没了,
   // 迷你条的进度会僵住。
-  $effect(() => startPlaybackSubscriptions());
+  $effect(() => { if (!bare) return startPlaybackSubscriptions(); });
   // 断流风暴同理:订阅与状态都必须活得比录制页长,否则录制中切走再回来,
   // 持续中的风暴横幅会永久消失(后端只在沿上报,不会为新挂载的页面重发)。
-  $effect(() => startGapStormSubscription());
+  $effect(() => { if (!bare) return startGapStormSubscription(); });
   // 停录清空:风暴是录制期的事,停了就不该继续挂着。放这里而不是页面里,
   // 理由同上——页面可能根本没挂载。
   $effect(() => {

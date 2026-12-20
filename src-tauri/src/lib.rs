@@ -55,6 +55,7 @@ mod device; // 设备听写(AI Passport),见 docs/adr/0001
 mod recording_ctl; // 程序化录制控制(MCP 控制面与设备共用)
 mod memo; // 会议备注命令壳(存储在 store::memos)
 mod memo_panel; // 备注浮窗(⌥⌘M / 托盘)
+mod recording_panel;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9382,6 +9383,9 @@ pub fn run() {
         .manage(AppState::default())
         .manage(player::PlayerHandle::default())
         .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                recording_panel::destroy(window.app_handle());
+            }
             // 关窗即隐藏（而非退出）:仅当托盘**实际存在**时拦截关闭并隐藏主窗——托盘常驻
             // 才有"隐藏后再打开"的入口。判定按 tray_by_id 查托盘实存,而非读 settings.tray_enabled:
             // 设置只是"意图",托盘可能因创建失败而不存在;若按意图拦截,托盘建失败时关窗仍被隐藏
@@ -9398,6 +9402,8 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            recording_panel::screen::install();
             let handle = app.handle().clone();
             // 生命周期 actor:命令面(五命令/toggle/UDS/tray)经其信箱串行执行(P1 绞杀者)。
             // 必须在任何命令可达之前 manage——setup 先于 webview 加载/UDS server/托盘构建。
@@ -9643,6 +9649,9 @@ pub fn run() {
             memo::memo_attachment_open,
             memo_panel::memo_panel_state,
             memo_panel::memo_panel_hide,
+            recording_panel::sample_recording_presence,
+            recording_panel::sync_recording_panel,
+            recording_panel::recording_panel_state,
             device::device_status,
             device::device_scan,
             device::device_connect,

@@ -195,6 +195,7 @@ pub fn run_segment_worker(
         audio_sink,
         aec,
         None,
+        None,
     )
 }
 
@@ -214,6 +215,7 @@ pub fn run_segment_worker_with_caption(
     mut audio_sink: Option<Box<dyn FnMut(&[f32]) + Send>>,
     mut aec: Option<crate::audio::aec::AecRole>,
     caption: Option<CaptionFeed>,
+    activity: Option<Arc<super::speech_activity::SpeechActivity>>,
 ) {
     let mut since_partial: usize = 0;
     // 实时字幕(流式):说话期间把音频喂给字幕线程;有它就不再按间隔交整句重识别。
@@ -300,6 +302,11 @@ pub fn run_segment_worker_with_caption(
         let stage_t = std::time::Instant::now();
         since_partial += resampled.len();
         segmenter.accept(&resampled);
+        if let Some(signal) = &activity {
+            if !resampled.is_empty() {
+                signal.frame(segmenter.in_speech());
+            }
+        }
         if emit_finished(&mut segmenter, &partial_slot, &finals_tx, source, target_rate, caption.as_ref()) > 0 {
             since_partial = 0;
             caption_in_speech = false;
@@ -561,6 +568,7 @@ mod tests {
                 None,
                 None,
                 Some(feed),
+                None,
             );
         });
         for _ in 0..5 {
