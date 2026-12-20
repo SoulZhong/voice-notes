@@ -24,7 +24,7 @@ cc = "1"
 
 [dependencies]
 # tray-icon: 启用 TrayIconBuilder 等托盘 API;image-png: Image::from_bytes 解码 PNG 图标所需。
-tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png"] }
+tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"

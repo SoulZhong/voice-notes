@@ -9651,6 +9651,7 @@ pub fn run() {
             memo_panel::memo_panel_hide,
             recording_panel::sample_recording_presence,
             recording_panel::sync_recording_panel,
+            recording_panel::show_recording_main,
             recording_panel::recording_panel_state,
             device::device_status,
             device::device_scan,

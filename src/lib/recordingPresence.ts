@@ -6,12 +6,18 @@ export type Observation = {
   paused: boolean;
 };
 export type Display = "compact" | "quiet" | "unlocked";
+export type PanelLine = { speaker: string; startMs: number | null; text: string };
 export type Panel = {
   token: string;
   elapsedMs: number;
   paused: boolean;
-  display: Display | "failed";
+  display: Display | "failed" | "controlFailed";
+  // null 表示收起；展开但还没有转写时是空数组。
+  lines: PanelLine[] | null;
 };
+export type ViewAction = "expand" | "collapse" | "showMain";
+export type PanelAction = "pause" | "resume" | "stop" | ViewAction;
+export type PanelRequest = { token: string; action: PanelAction };
 
 const QUIET_MS = 5 * 60_000;
 const EXPAND_MS = 10_000;
@@ -26,6 +32,10 @@ export class Presence {
   private reminded = false;
   private hint: "quiet" | "unlocked" | null = null;
   private lastHint = -Infinity;
+
+  dismissHint() {
+    this.hint = null;
+  }
 
   observe(now: number, { focused, locked, unlocks, audio, paused }: Observation): Display | null {
     const missedEdge = this.unlocks !== undefined && unlocks !== undefined && unlocks > this.unlocks;
@@ -51,11 +61,36 @@ export class Presence {
   }
 }
 
-// 只接受仍可见的这次录音。stop() 同步置 pending,与主窗口共用同一道防重入闸。
-export async function requestPanelStop(
+// 操作由主窗口执行。暂停和继续分别校验目标状态，避免重复或延迟的点击反转录音状态。
+export async function requestPanelAction(
   visibleToken: string | null,
-  clicked: string,
-  recording: { pending: boolean; isLive: boolean; stop(): Promise<void> },
+  request: PanelRequest,
+  recording: {
+    pending: boolean; isLive: boolean; paused: boolean;
+    pause(): Promise<void>; unpause(): Promise<void>; stop(): Promise<void>;
+  },
+  changeView: (action: ViewAction) => Promise<void>,
 ) {
-  if (visibleToken === clicked && recording.isLive && !recording.pending) await recording.stop();
+  if (!visibleToken || request?.token !== visibleToken || !recording.isLive || recording.pending) return false;
+  switch (request.action) {
+    case "pause":
+      if (recording.paused) return false;
+      await recording.pause();
+      break;
+    case "resume":
+      if (!recording.paused) return false;
+      await recording.unpause();
+      break;
+    case "stop":
+      await recording.stop();
+      break;
+    case "expand":
+    case "collapse":
+    case "showMain":
+      await changeView(request.action);
+      break;
+    default:
+      return false;
+  }
+  return true;
 }

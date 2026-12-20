@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Presence, requestPanelStop, type Observation } from "./recordingPresence";
+import { Presence, requestPanelAction, type Observation, type PanelAction } from "./recordingPresence";
 
 const background: Observation = { focused: false, locked: false, audio: "quiet", paused: false };
 const sample = (p: Presence, seconds: number, changes: Partial<Observation> = {}) =>
@@ -71,16 +71,68 @@ describe("recording presence", () => {
   });
 });
 
-describe("panel stop", () => {
-  it("ignores delayed clicks, hidden controls and an in-flight stop", async () => {
-    const stop = vi.fn();
-    for (const token of ["old", null]) {
-      await requestPanelStop(token, "current", { pending: false, isLive: true, stop });
+describe("panel controls", () => {
+  function controls() {
+    return {
+      isLive: true, pending: false, paused: false,
+      pause: vi.fn(), unpause: vi.fn(), stop: vi.fn(),
+    };
+  }
+
+  it.each(["pause", "resume", "stop", "expand", "collapse", "showMain"] as PanelAction[])(
+    "ignores stale, hidden, busy and inactive requests for %s", async (action) => {
+      const rec = { ...controls(), paused: action === "resume" };
+      const expand = vi.fn();
+      const send = (token: string | null) => requestPanelAction(token, { token: "now", action }, rec, expand);
+      await send("old");
+      await send(null);
+      rec.pending = true;
+      await send("now");
+      rec.pending = false;
+      rec.isLive = false;
+      await send("now");
+      expect([rec.pause, rec.unpause, rec.stop, expand].every(fn => !fn.mock.calls.length)).toBe(true);
+    },
+  );
+
+  it("uses explicit pause and resume, never toggles on duplicate requests", async () => {
+    const rec = controls();
+    const expand = vi.fn();
+    const send = (action: PanelAction) => requestPanelAction("now", { token: "now", action }, rec, expand);
+    await send("resume");
+    await send("pause");
+    rec.paused = true;
+    await send("pause");
+    await send("expand");
+    expect(expand).toHaveBeenCalledOnce();
+    expect(rec.unpause).not.toHaveBeenCalled();
+    expect(rec.stop).not.toHaveBeenCalled();
+    await send("resume");
+    rec.paused = false;
+    await send("resume");
+    expect(rec.pause).toHaveBeenCalledOnce();
+    expect(rec.unpause).toHaveBeenCalledOnce();
+    rec.paused = true;
+    await send("stop");
+    expect(rec.stop).toHaveBeenCalledOnce();
+  });
+
+  it("keeps folding and returning to the main window separate from recording controls", async () => {
+    const rec = controls();
+    const changeView = vi.fn();
+    for (const action of ["expand", "collapse", "showMain"] as const) {
+      await requestPanelAction("now", { token: "now", action }, rec, changeView);
     }
-    await requestPanelStop("current", "current", { pending: true, isLive: true, stop });
-    await requestPanelStop("current", "current", { pending: false, isLive: false, stop });
-    expect(stop).not.toHaveBeenCalled();
-    await requestPanelStop("current", "current", { pending: false, isLive: true, stop });
-    expect(stop).toHaveBeenCalledOnce();
+    expect(changeView.mock.calls).toEqual([["expand"], ["collapse"], ["showMain"]]);
+    expect([rec.pause, rec.unpause, rec.stop].every(fn => !fn.mock.calls.length)).toBe(true);
+  });
+
+  it("dismisses an unlock reminder on return to the main window without starting a new one", () => {
+    const p = new Presence();
+    sample(p, 0, { locked: true });
+    expect(sample(p, 1)).toBe("unlocked");
+    p.dismissHint();
+    expect(sample(p, 2, { focused: true })).toBe(null);
+    expect(sample(p, 3)).toBe("compact");
   });
 });

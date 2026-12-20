@@ -110,7 +110,25 @@
     memo_anchor_now: () => 7000,
     sample_recording_presence: () => params.presence ?? { locked: false, audio: "quiet" },
     recording_panel_state: () => params.panel ?? null,
-    sync_recording_panel: () => null,
+    sync_recording_panel: ({ panel }) => {
+      if (panel && params.rejectPanel) throw new Error("panel unavailable");
+      if (panel && params.panelDelay) return new Promise(resolve => setTimeout(resolve, params.panelDelay));
+      return null;
+    },
+    "plugin:window|minimize": () => { document.hasFocus = () => false; },
+    show_recording_main: () => { document.hasFocus = () => true; },
+    start_recording: () => {
+      if (params.rejectStart) throw new Error("start failed");
+      // 默认由测试单独推送录音成功或失败，覆盖设备异步初始化的时间窗口。
+      if (params.earlyStatus) emit("status", { ...FIXTURES.recording_status(), state: "recording", note_id: NOTE_ID });
+    },
+    pause_recording: () => {
+      if (params.rejectPause) throw new Error("pause failed");
+      emit("status", { ...FIXTURES.recording_status(), state: "paused", elapsed_ms: 18000 });
+    },
+    unpause_recording: () => {
+      emit("status", { ...FIXTURES.recording_status(), state: "recording", elapsed_ms: 18000 });
+    },
     stop_recording: () => {
       if (params.rejectStop) throw new Error("stop failed");
       return null;

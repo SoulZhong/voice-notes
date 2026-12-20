@@ -105,21 +105,105 @@ const ROUTES = ["/settings", `/notes/${NOTE}`, "/speakers", "/ai", "/graph", "/h
 const vite = await startVite();
 browser = await puppeteer.launch({ executablePath: findChrome(), headless: true, args: ["--no-sandbox", "--hide-scrollbars"] });
 try {
+  const pushStatus = (page, state) => page.evaluate((state) => {
+    window.__e2e.emit("status", {
+      state, note_id: window.__e2e.NOTE_ID, elapsed_ms: 0, system_audio: "on", diarization: "on", input_override: "",
+    });
+  }, state);
+  const minimized = async (page) => (await calls(page, "plugin:window|minimize")).length;
+  await scenario("录音浮窗：侧栏开录成功后才收起，返回和恢复录音不再收起", async () => {
+    const { page, errors } = await openPage("/settings");
+    const current = async () => (await calls(page, "sync_recording_panel")).at(-1)?.args.panel;
+    await page.click('[data-vn-cta="record"]');
+    assert(await waitFor(() => page.url().endsWith("/record")), "未进入录制页");
+    assert(!await minimized(page) && await current() === null, "设备初始化期间就收起了窗口");
+    await pushStatus(page, "recording");
+    assert(await waitFor(() => minimized(page)), "录音成功后主窗口未收起");
+    const compact = await current();
+    assert(compact?.display === "compact" && compact.lines === null, "自动收起时应显示小浮窗");
+    const send = (action) => page.evaluate((token, action) =>
+      window.__e2e.emit("recording-panel-action", { token, action }), compact.token, action);
+    await send("expand");
+    assert(await waitFor(async () => Array.isArray((await current())?.lines)), "小浮窗无法展开");
+    await send("showMain");
+    assert(await waitFor(async () => await current() === null), "返回后浮窗仍可见");
+    await pushStatus(page, "paused");
+    await pushStatus(page, "recording");
+    await sleep(1200);
+    assert(await minimized(page) === 1 && await current() === null, "返回后主窗口再次收起");
+    assert(!(await calls(page, "stop_recording")).length, "切换窗口打断录音");
+    assert(errors.every(benign), errors.join("\n"));
+    await page.close();
+  });
+
+  await scenario("录音浮窗：录制页开录，成功事件先于命令返回", async () => {
+    // 首次创建原生浮窗有时比一次前台状态轮询还慢。
+    const { page, errors } = await openPage("/record", { earlyStatus: true, panelDelay: 1400 });
+    await page.click(".ctl-start");
+    assert(await waitFor(() => minimized(page)), "未收起主窗口");
+    const history = await page.evaluate(() => window.__e2e.calls);
+    const show = history.findIndex(x => x.cmd === "sync_recording_panel" && x.args.panel?.display === "compact");
+    assert(show >= 0 && show < history.findIndex(x => x.cmd === "plugin:window|minimize"), "应先显示浮窗再收起主窗口");
+    assert(errors.every(benign), errors.join("\n"));
+    await page.close();
+  });
+
+  await scenario("录音浮窗：建窗期间结束录音，不再收起主窗口", async () => {
+    const { page, errors } = await openPage("/record", { earlyStatus: true, panelDelay: 1400 });
+    const current = async () => (await calls(page, "sync_recording_panel")).at(-1)?.args.panel;
+    await page.click(".ctl-start");
+    assert(await waitFor(async () => (await current())?.display === "compact"), "未尝试创建小浮窗");
+    await pushStatus(page, "stopping");
+    assert(await waitFor(async () => await current() === null), "录音结束后没有隐藏浮窗");
+    assert(!await minimized(page), "录音结束后仍收起主窗口");
+    assert(errors.every(benign), errors.join("\n"));
+    await page.close();
+  });
+
+  await scenario("录音浮窗：开录失败保留主窗口，后续外部开录不受影响", async () => {
+    const { page, errors } = await openPage("/record", { rejectStart: true });
+    await page.click(".ctl-start");
+    assert(await waitFor(() => hasText(page, "start failed")), "未展示开录错误");
+    await page.evaluate(() => { window.__E2E_PARAMS__.rejectStart = false; });
+    await page.click(".ctl-start");
+    assert(await waitFor(async () => (await calls(page, "start_recording")).length === 2), "再次开录失败");
+    await pushStatus(page, "error: device unavailable");
+    assert(await waitFor(() => hasText(page, "device unavailable")), "未展示设备错误");
+    await pushStatus(page, "recording");
+    await sleep(1200);
+    assert(!await minimized(page), "启动失败或外部开录错误地收起主窗口");
+    assert(errors.every(benign), errors.join("\n"));
+    await page.close();
+  });
+
+  await scenario("录音浮窗：浮窗创建失败时仍可在主窗口操作", async () => {
+    const { page, errors } = await openPage("/record", { rejectPanel: true, earlyStatus: true });
+    await page.click(".ctl-start");
+    assert(await waitFor(async () => (await calls(page, "sync_recording_panel")).some(x => x.args.panel)), "未尝试创建浮窗");
+    await sleep(1200);
+    assert(!await minimized(page) && !await page.$(".ctl-start"), "浮窗不可用时未保留主窗口录音控件");
+    assert(errors.every(benign), errors.join("\n"));
+    await page.close();
+  });
+
   await scenario("录音浮窗：切后台、锁屏、解锁、重复结束", async () => {
     const { page, errors } = await openPage("/record", { recording: true, presence: { locked: false, audio: "quiet" } });
     const current = async () => (await calls(page, "sync_recording_panel")).at(-1)?.args.panel;
     assert((await current()) === null, "主窗口前台时仍显示浮窗");
     await page.evaluate(() => { document.hasFocus = () => false; });
     assert(await waitFor(async () => (await current())?.display === "compact"), "切出后浮窗未出现");
+    await page.evaluate((token) => window.__e2e.emit("recording-panel-action", { token, action: "expand" }), (await current()).token);
+    assert(await waitFor(async () => Array.isArray((await current())?.lines)), "未展开");
     await page.evaluate(() => { window.__E2E_PARAMS__.presence.locked = true; });
     assert(await waitFor(async () => (await current()) === null), "锁屏时浮窗未隐藏");
     await page.evaluate(() => { window.__E2E_PARAMS__.presence.locked = false; });
     assert(await waitFor(async () => (await current())?.display === "unlocked"), "解锁后缺少提醒");
-    await page.evaluate(() => window.__e2e.emit("recording-panel-stop", "stale"));
+    assert((await current()).lines === null, "解锁不应自动展开转写");
+    await page.evaluate(() => window.__e2e.emit("recording-panel-action", { token: "stale", action: "stop" }));
     assert(!(await calls(page, "stop_recording")).length, "提醒或过期点击导致停录");
     await page.evaluate((token) => {
-      window.__e2e.emit("recording-panel-stop", token);
-      window.__e2e.emit("recording-panel-stop", token);
+      window.__e2e.emit("recording-panel-action", { token, action: "stop" });
+      window.__e2e.emit("recording-panel-action", { token, action: "stop" });
     }, (await current()).token);
     assert(await waitFor(async () => (await current()) === null), "结束后浮窗未消失");
     assert((await calls(page, "stop_recording")).length === 1, "结束命令次数异常");
@@ -127,25 +211,120 @@ try {
     await page.close();
   });
 
+  await scenario("录音浮窗：按需展开转写、暂停、继续、返回原录制页", async () => {
+    const { page, errors } = await openPage("/settings", { recording: true, rejectPause: true });
+    const current = async () => (await calls(page, "sync_recording_panel")).at(-1)?.args.panel;
+    await page.evaluate(() => { document.hasFocus = () => false; });
+    const token = await waitFor(async () => (await current())?.token);
+    assert(token, "缺少录音会话");
+    const send = (action) => page.evaluate((payload) => window.__e2e.emit("recording-panel-action", payload), { token, action });
+    await page.evaluate(() => {
+      for (const seq of [3, 4]) {
+        window.__e2e.emit("final", { seq, source: "mic", text: "第" + seq + "句", speaker: null, start_ms: 12000 + seq * 1000 });
+      }
+      window.__e2e.emit("partial", { source: "mic", text: "正在说" });
+    });
+    assert((await current()).lines === null, "收起时不应传送转写");
+    await send("expand");
+    assert(await waitFor(async () => (await current())?.lines?.map(l => l.text).join() === "第4句,正在说"), "未展示最近两句");
+    assert(page.url().endsWith("/settings") && !(await calls(page, "show_recording_main")).length, "展开误切主窗口");
+    await send("pause");
+    assert(await waitFor(async () => (await current())?.display === "controlFailed"), "暂停失败未提示");
+    assert(!(await current()).paused, "失败时错误显示暂停");
+    await page.evaluate(() => { window.__E2E_PARAMS__.rejectPause = false; });
+    await send("pause");
+    assert(await waitFor(async () => (await current())?.paused), "浮窗未收到暂停状态");
+    assert((await current()).elapsedMs === 18000, "暂停未对齐后端时长");
+    await send("resume");
+    assert(await waitFor(async () => (await current())?.paused === false), "未继续录音");
+    assert((await current()).elapsedMs >= 18000, "恢复瞬间时长倒退");
+    await send("pause");
+    assert(await waitFor(async () => (await current())?.paused), "再次暂停失败");
+    await send("collapse");
+    assert(await waitFor(async () => (await current())?.lines === null && (await current()).paused), "收起没有清除转写或恢复了录音");
+    await send("expand");
+    assert(await waitFor(async () => Array.isArray((await current())?.lines)), "未重新展开");
+    await send("showMain");
+    assert(await waitFor(async () => page.url().endsWith("/record") && await current() === null), "未回到录制页并隐藏浮窗");
+    assert((await calls(page, "show_recording_main")).length === 1, "未恢复主窗口");
+    assert(!(await calls(page, "stop_recording")).length && (await calls(page, "unpause_recording")).length === 1, "展开改变了录音状态");
+    assert(errors.every(benign), errors.join("\n"));
+    await page.close();
+  });
+
+  // 与 recording_panel/mod.rs 的原生窗口尺寸一致，包含透明的阴影留白。
+  const compactPanel = { width: 192, height: 68 };
+  const hintPanel = { width: 324, height: 108 };
+  const expandedPanel = { width: 434, height: 246 };
   await scenario("录音浮窗：独立渲染、暂停计时、转发结束", async () => {
-    const panel = { token: "active", paused: false, elapsedMs: 4575000, display: "quiet" };
-    const { page, errors } = await openPage("/recording-panel", { panel }, { width: 254, height: 84 });
+    const panel = { token: "active", paused: false, elapsedMs: 768000, display: "quiet", lines: null };
+    const { page, errors } = await openPage("/recording-panel", { panel, mode: "light" }, hintPanel);
     assert(await hasText(page, "未识别到语音"), "缺少静音提示");
     assert(!(await calls(page, "recording_status")).length, "浮窗重复初始化录音");
-    await page.screenshot({ path: join(out, "recording-panel.png") });
+    const measure = () => page.evaluate(() => {
+      const bar = document.querySelector(".bar");
+      const box = bar.getBoundingClientRect();
+      const stop = document.querySelector(".stop").getBoundingClientRect();
+      const hint = document.querySelector(".hint")?.getBoundingClientRect();
+      const corners = ["TopLeft", "TopRight", "BottomLeft", "BottomRight"];
+      return {
+        pill: corners.every((corner) => parseFloat(getComputedStyle(bar)[`border${corner}Radius`]) >= box.height / 2),
+        clear: [document.documentElement, document.body].every(el => getComputedStyle(el).backgroundColor === "rgba(0, 0, 0, 0)"),
+        spaced: hint && hint.top > box.bottom && hint.bottom <= innerHeight,
+        stop: [innerWidth - stop.right, stop.y].join(","),
+        compact: box.width === 168 && box.height === 44 &&
+          [...bar.querySelectorAll("button")].map(b => b.classList[0]).join() === "stop,fold",
+      };
+    });
+    const expanded = await measure();
+    assert(expanded.pill && expanded.clear && expanded.spaced, "提醒必须和全圆角录音条分开，四角透明");
+    await page.screenshot({ path: join(out, "recording-panel.png"), omitBackground: true });
     const update = (next) => page.evaluate((p) => window.__e2e.emit("recording-panel-update", p), next);
     await update({ ...panel, display: "unlocked" });
     assert(await hasText(page, "屏幕已解锁"), "缺少解锁提示");
-    await page.screenshot({ path: join(out, "recording-panel-unlocked.png") });
+    await page.screenshot({ path: join(out, "recording-panel-unlocked.png"), omitBackground: true });
     await update({ ...panel, display: "compact" });
-    await page.setViewport({ width: 254, height: 52 });
-    await page.screenshot({ path: join(out, "recording-panel-compact.png") });
-    await update({ ...panel, display: "compact", paused: true });
+    await page.setViewport(compactPanel);
+    const compact = await measure();
+    assert(compact.compact, "小窗应只显示结束和展开按钮");
+    assert(compact.pill && compact.clear && compact.stop === expanded.stop, "收起提醒后保持胶囊和结束按钮位置");
+    await page.screenshot({ path: join(out, "recording-panel-compact.png"), omitBackground: true });
+    const click = async (label, action) => {
+      await page.click('button[aria-label="' + label + '"]');
+      const { args } = (await calls(page, "plugin:event|emit_to")).at(-1);
+      assert(args.target.label === "main" && args.event === "recording-panel-action" &&
+        args.payload.token === panel.token && args.payload.action === action, "操作未正确转发 " + action);
+    };
+    await click("展开浮窗", "expand");
+    await page.setViewport(expandedPanel);
+    const large = { ...panel, display: "compact", lines: [
+      { speaker: "说话人 1", startMs: 759000, text: "明天上午十点，大家时间方便吗？" },
+      { speaker: "说话人 2", startMs: 765000, text: "我可以，我来把会议邀请发给大家。" },
+    ] };
+    await update(large);
+    assert(await hasText(page, "会议邀请"), "大窗没有转写");
+    await page.screenshot({ path: join(out, "recording-panel-expanded.png"), omitBackground: true });
+    await click("暂停", "pause");
+    await update({ ...large, paused: true });
     await sleep(1200);
-    assert(await hasText(page, "1:16:15") && await hasText(page, "已暂停"), "暂停后计时异常");
-    await page.click('button[aria-label="结束并保存录音"]');
-    const { args } = (await calls(page, "plugin:event|emit_to")).at(-1);
-    assert(args.target.label === "main" && args.event === "recording-panel-stop" && args.payload === panel.token, "停止事件未指向主窗口");
+    assert(await hasText(page, "12:48") && await hasText(page, "转写已暂停"), "暂停后计时异常");
+    await click("收起浮窗", "collapse");
+    await update({ ...panel, display: "compact", paused: true });
+    await page.setViewport(compactPanel);
+    assert((await measure()).compact && await hasText(page, "已暂停") && !await hasText(page, "会议邀请"), "暂停后收起异常");
+    assert((await measure()).stop === compact.stop, "暂停时结束按钮移位");
+    await page.screenshot({ path: join(out, "recording-panel-paused.png"), omitBackground: true });
+    await click("展开浮窗", "expand");
+    await page.setViewport(expandedPanel);
+    await update({ ...large, paused: true });
+    await click("继续录音", "resume");
+    await update(large);
+    assert(await waitFor(() => hasText(page, "12:49")), "继续后计时未恢复");
+    await click("返回 Voice Notes 主窗口", "showMain");
+    await update(null);
+    await page.setViewport(compactPanel);
+    await update({ ...panel, display: "compact", paused: true });
+    await click("结束并保存录音", "stop");
     assert(errors.every(benign), errors.join("\n"));
     await page.close();
   });
@@ -156,11 +335,11 @@ try {
     await page.evaluate(() => { document.hasFocus = () => false; });
     const token = await waitFor(async () => (await current())?.token);
     assert(token, "未取得当前会话");
-    await page.evaluate((id) => window.__e2e.emit("recording-panel-stop", id), token);
+    await page.evaluate((token) => window.__e2e.emit("recording-panel-action", { token, action: "stop" }), token);
     assert(await waitFor(async () => (await current())?.display === "failed"), "录音结束失败后没有提示");
     await page.evaluate((id) => {
       window.__E2E_PARAMS__.rejectStop = false;
-      window.__e2e.emit("recording-panel-stop", id);
+      window.__e2e.emit("recording-panel-action", { token: id, action: "stop" });
     }, (await current()).token);
     assert(await waitFor(async () => (await current()) === null), "重试结束后浮窗未收起");
     assert((await calls(page, "stop_recording")).length === 2, "重试命令次数异常");
@@ -168,19 +347,29 @@ try {
   });
 
   await scenario("录音浮窗：英文长时计时不挤掉结束按钮", async () => {
-    const panel = { token: "active", paused: false, elapsedMs: 45671000, display: "quiet" };
-    const { page } = await openPage("/recording-panel", { panel, lang: "en", mode: "light" }, { width: 254, height: 84 });
-    assert(await hasText(page, "Recording") && await hasText(page, "12:41:"), "缺少英文录音状态或时长");
-    await page.screenshot({ path: join(out, "recording-panel-en.png") });
-    assert(await page.evaluate(() => [...document.querySelectorAll(".label, .hint, .bar")].every(
+    const panel = { token: "active", paused: false, elapsedMs: 45671000, display: "quiet", lines: null };
+    const { page } = await openPage("/recording-panel", { panel, lang: "en", mode: "dark" }, hintPanel);
+    assert(await page.$('[role="timer"][aria-label="Recording"]') && await hasText(page, "12:41:"), "缺少英文录音状态或时长");
+    await page.screenshot({ path: join(out, "recording-panel-en.png"), omitBackground: true });
+    assert(await page.evaluate(() => [...document.querySelectorAll(".time, .hint, .bar")].every(
       (el) => el.scrollWidth <= el.clientWidth)), "录音浮窗溢出");
+    await page.setViewport(expandedPanel);
+    await page.evaluate((p) => window.__e2e.emit("recording-panel-update", { ...p, display: "compact",
+      lines: [1, 2].map(i => ({ speaker: "Speaker " + i, startMs: 45610000, text: "A long sentence. ".repeat(30) + "End." })),
+    }), panel);
+    assert(await page.evaluate(() => {
+      const stop = document.querySelector(".stop").getBoundingClientRect();
+      return stop.bottom <= innerHeight && stop.right <= innerWidth &&
+        document.querySelector(".current").getBoundingClientRect().bottom < stop.top;
+    }), "长转写遮挡结束按钮");
+    await page.screenshot({ path: join(out, "recording-panel-long.png"), omitBackground: true });
     await page.close();
   });
 
   await scenario("录音浮窗：结束请求发送失败时仍可见提示", async () => {
-    const panel = { token: "active", paused: false, elapsedMs: 5000, display: "compact" };
-    const { page } = await openPage("/recording-panel", { panel, rejectEmit: true }, { width: 254, height: 52 });
-    await page.click("button");
+    const panel = { token: "active", paused: false, elapsedMs: 5000, display: "compact", lines: null };
+    const { page } = await openPage("/recording-panel", { panel, rejectEmit: true }, compactPanel);
+    await page.click(".stop");
     const visible = await page.evaluate(() => [...document.querySelectorAll('[role="status"]')]
       .some((el) => el.textContent.includes("重试") && el.getBoundingClientRect().bottom <= innerHeight));
     assert(visible, "发送失败提示被裁切");
