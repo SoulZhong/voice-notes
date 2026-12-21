@@ -13,7 +13,7 @@
     data_dir: null, models_dir: null, asr_model: "sense_voice", asr_provider: "", asr_hotwords: "",
     speaker_match: "nearest", asr_mode: "local", cloud_asr_provider: "volcano", volc_app_key: "",
     volc_access_key: "", dashscope_api_key: "", speaker_model: "campplus",
-    theme: params.mode || "dark", theme_family: params.family || "classic", ui_lang: "zh",
+    theme: params.mode || "dark", theme_family: params.family || "classic", ui_lang: params.lang || "zh",
     capture_path: "aec", language_filter: true, auto_input_pick: true, audio_retention: "forever",
     shortcut_enabled: false, shortcut: "Alt+CmdOrCtrl+R", memo_shortcut_enabled: true,
     memo_shortcut: "Alt+CmdOrCtrl+M", tray_enabled: true, telemetry_enabled: false, refine_enabled: false,
@@ -108,6 +108,31 @@
     note_edits: () => ({ schema_version: 1, cuts: [] }),
     search_memos: (a) => parseLines(memoText).filter((m) => m.text.includes(a.query)).map((m) => ({ note_id: NOTE_ID, memo_id: m.id, at_ms: m.at_ms, text: m.text })),
     memo_anchor_now: () => 7000,
+    sample_recording_presence: () => params.presence ?? { locked: false, audio: "quiet" },
+    recording_panel_state: () => params.panel ?? null,
+    sync_recording_panel: ({ panel }) => {
+      if (panel && params.rejectPanel) throw new Error("panel unavailable");
+      if (panel && params.panelDelay) return new Promise(resolve => setTimeout(resolve, params.panelDelay));
+      return null;
+    },
+    "plugin:window|minimize": () => { document.hasFocus = () => false; },
+    show_recording_main: () => { document.hasFocus = () => true; },
+    start_recording: () => {
+      if (params.rejectStart) throw new Error("start failed");
+      // 默认由测试单独推送录音成功或失败，覆盖设备异步初始化的时间窗口。
+      if (params.earlyStatus) emit("status", { ...FIXTURES.recording_status(), state: "recording", note_id: NOTE_ID });
+    },
+    pause_recording: () => {
+      if (params.rejectPause) throw new Error("pause failed");
+      emit("status", { ...FIXTURES.recording_status(), state: "paused", elapsed_ms: 18000 });
+    },
+    unpause_recording: () => {
+      emit("status", { ...FIXTURES.recording_status(), state: "recording", elapsed_ms: 18000 });
+    },
+    stop_recording: () => {
+      if (params.rejectStop) throw new Error("stop failed");
+      return null;
+    },
     recording_status: () =>
       recordingLive
         ? { state: "recording", system_audio: "on", note_id: NOTE_ID, diarization: "on", elapsed_ms: 15000, input_override: "" }
@@ -221,6 +246,10 @@
     }
     if (cmd === "plugin:event|emit") {
       emit(args.event, args.payload);
+      return null;
+    }
+    if (cmd === "plugin:event|emit_to") {
+      if (params.rejectEmit) throw new Error("event unavailable");
       return null;
     }
     const f = FIXTURES[cmd];

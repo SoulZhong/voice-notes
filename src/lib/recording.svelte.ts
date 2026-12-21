@@ -39,6 +39,8 @@ let storageDegraded = $state(false);
 let speakers = $state<SpeakerMap>({});
 /** recording/stopped/error 翻转时 +1，侧栏据此刷新列表。 */
 let statusVersion = $state(0);
+// 只有主窗口发起的新录音才自动收起。命令被接受时，音频设备可能还在初始化。
+let minimizeOnVersion: number | null = null;
 /** 笔记改名/删除后 +1，供侧栏与详情页跨组件同步刷新。 */
 let notesVersion = $state(0);
 /** 声纹库人物改名/合并/删除后 +1，侧栏声纹库页签简表据此重拉,不滞留旧名。 */
@@ -75,6 +77,11 @@ export const recording = {
   get storageDegraded() { return storageDegraded; },
   get speakers() { return speakers; },
   get statusVersion() { return statusVersion; },
+  takeMinimizeOnStart() {
+    if (minimizeOnVersion !== statusVersion) return false;
+    minimizeOnVersion = null;
+    return status === "recording";
+  },
   get notesVersion() { return notesVersion; },
   get pending() { return pending; },
   get isRecording() { return status === "recording"; },
@@ -85,7 +92,8 @@ export const recording = {
   get memos() { return memos; },
   get memoShortcut() { return memoShortcut; },
   /** 活跃录制毫秒：后端快照 + 本地走表（暂停/停止时不走）。 */
-  get elapsedMs() { return elapsedBaseMs + (tickAnchor !== null ? nowTick - tickAnchor : 0); },
+  // 刚恢复时上一次时钟刷新早于新锚点，浮窗立即取快照也不应倒退。
+  get elapsedMs() { return elapsedBaseMs + (tickAnchor !== null ? Math.max(0, nowTick - tickAnchor) : 0); },
 
   /** 笔记改名/删除后调用，驱动侧栏与详情页统一刷新。 */
   bumpNotes() { notesVersion++; },
@@ -277,7 +285,11 @@ export const recording = {
         await invoke("player_stop", {}).catch(() => {});
         playback.clear();
       }
+      // 先记住目标版本，兼容 recording 事件比命令返回更早的情况。
+      // 异步启动失败、结束也会推进版本，后续托盘开录不会误用这次请求。
+      const nextVersion = statusVersion + 1;
       await invoke("start_recording");
+      minimizeOnVersion = nextVersion;
       return true;
     } catch (err) {
       // "已在录制" = 竞态重复点击，不是错误：以后端真实状态为准，不污染 status。

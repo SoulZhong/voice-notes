@@ -7,3 +7,4 @@ pub mod recording_sink;
 pub mod segmenter;
 pub mod segment_worker;
 pub mod silero;
+pub mod speech_activity;

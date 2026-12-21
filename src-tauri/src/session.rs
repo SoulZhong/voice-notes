@@ -7,6 +7,7 @@ use crate::diar::split::{
 };
 use crate::diar::SpeakerEmbedder;
 use crate::pipeline::segment_worker::run_segment_worker_with_caption;
+use crate::pipeline::speech_activity::SpeechActivity;
 use crate::pipeline::segmenter::Segmenter;
 use crossbeam_channel::Receiver;
 use std::collections::VecDeque;
@@ -2159,6 +2160,7 @@ type AsrJoin =
 
 /// 一次录制会话的句柄：持两路 capture + 各 worker 的 join 句柄。
 pub struct RecordingHandle {
+    pub(crate) speech_activity: Arc<SpeechActivity>,
     captures: Vec<Box<dyn AudioCapture>>,
     workers: Vec<std::thread::JoinHandle<()>>,
     /// 识别 worker 的 join 句柄(本地 / 云端同一个槽,见 AsrJoin)。
@@ -2275,6 +2277,7 @@ pub fn start_session(
     // 云端:每源一条「分段 worker → 云端 worker」的音频通道。只收录 capture 启动成功
     // 的源(与 slots 同节奏),否则会为一条根本没音频的源白开一次厂商流。
     let cloud_mode = matches!(engine, AsrEngine::Cloud { .. });
+    let speech_activity = Arc::new(SpeechActivity::default());
     let mut audio_rxs: Vec<(Source, Receiver<Vec<f32>>)> = Vec::new();
     // 实时字幕:流式模式起一条字幕线程(云端自带流式预览,不用)。模型起不来退回
     // 整句重识别,间隔放宽到 2s——旧的 1s 节拍在长句上 CPU 占实时一半以上。
@@ -2326,6 +2329,7 @@ pub fn start_session(
             .position(|(s, _)| *s == source)
             .map(|i| aec_roles.swap_remove(i).1);
         let paused_w = paused.clone();
+        let activity = speech_activity.clone();
         let w = std::thread::spawn(move || {
             run_segment_worker_with_caption(
                 source,
@@ -2340,6 +2344,7 @@ pub fn start_session(
                 audio_sink,
                 aec_role,
                 caption,
+                Some(activity),
             );
         });
         match capture.start(ftx) {
@@ -2393,6 +2398,9 @@ pub fn start_session(
             // 通道就此空转(发送端随分段 worker 一起 drop)。
             drop(finals_rx);
             drop(slots);
+            let activity = speech_activity.clone();
+            let mut on_final = on_final;
+            let mut on_partial = on_partial;
             std::thread::spawn(move || {
                 let e = run_cloud_asr_worker(
                     asr,
@@ -2402,8 +2410,14 @@ pub fn start_session(
                     echo_hold,
                     language_filter,
                     backfill_segmenter,
-                    on_final,
-                    on_partial,
+                    |src, text, start, end, speaker, rms| {
+                        activity.transcript(&text);
+                        on_final(src, text, start, end, speaker, rms);
+                    },
+                    |src, text| {
+                        activity.transcript(&text);
+                        on_partial(src, text);
+                    },
                     on_diar,
                     on_status,
                 );
@@ -2413,7 +2427,7 @@ pub fn start_session(
     };
 
     Ok(SessionStart {
-        handle: RecordingHandle { captures, workers, asr: Some(asr), paused },
+        handle: RecordingHandle { captures, workers, asr: Some(asr), paused, speech_activity },
         active,
         failed,
     })
